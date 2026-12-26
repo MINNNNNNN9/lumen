@@ -6,7 +6,7 @@
 //! 工作階段檔案。
 
 use crate::tabstrip::{self, Closed};
-use crate::{Browser, Ipc, Tab, UserEvent, audio, host_of, is_web, menu, store, ui};
+use crate::{Browser, Ipc, Tab, UserEvent, audio, extensions, host_of, is_web, menu, store, ui};
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
@@ -28,7 +28,11 @@ pub fn state_of(tab: &Tab) -> Option<State> {
     if tab.page.crashed.is_some() {
         return tab.page.crashed.clone();
     }
-    let Some(view) = &tab.view else { return tab.state.clone() };
+    // 還在還原時，WebKit 給的狀態會說「正在載入目前這一頁」；拿去還原會多載入一次，把下一頁的紀錄洗掉
+    if tab.state.is_some() {
+        return tab.state.clone();
+    }
+    let view = tab.view.as_ref()?;
     let view = view.webview();
     // macOS 12 才有
     if !view.respondsToSelector(sel!(interactionState)) {
@@ -155,7 +159,9 @@ impl Browser {
         let tab = &mut self.tabs[idx];
         tab.state = state_of(tab);
         tab.audio = None; // 它抓著 WebView，要先放掉
-        tab.view = None;
+        if let Some(view) = tab.view.take() {
+            extensions::close_page(&tab.url, &view.webview());
+        }
         tab.playing = false;
         tab.loading = false;
         self.sync();
@@ -251,7 +257,7 @@ impl Browser {
         }
     }
 
-    fn apply_zoom(&mut self, idx: usize, zoom: f64) {
+    pub(crate) fn apply_zoom(&mut self, idx: usize, zoom: f64) {
         self.tabs[idx].zoom = zoom;
         if let Some(view) = &self.tabs[idx].view {
             let _ = view.zoom(zoom);

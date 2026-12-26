@@ -66,6 +66,14 @@ pub mod id {
     pub const CAPTURE_STOP_CAMERA: &str = "capture-stop-camera";
     pub const CAPTURE_STOP_MIC: &str = "capture-stop-mic";
     pub const CAPTURE_FORGET: &str = "capture-forget";
+    /// 擴充功能的動作都用這個開頭，由 `extensions` 模組處理
+    pub const EXT_PREFIX: &str = "ext-";
+    pub const EXTENSIONS: &str = "ext-manage";
+    pub const EXT_STORE: &str = "ext-store";
+    /// 後面接擴充功能的編號
+    pub const EXT_RUN: &str = "ext-run:";
+    pub const EXT_OPTIONS: &str = "ext-options:";
+    pub const EXT_HIDE: &str = "ext-hide:";
 }
 
 fn acc(mods: Modifiers, code: Code) -> Option<Accelerator> {
@@ -113,6 +121,7 @@ pub fn build_app_menu(show_bar: bool) -> AppMenu {
         ),
         &PredefinedMenuItem::separator(),
         &item(id::SETTINGS, "設定…", acc(CMD, Code::Comma)),
+        &item(id::EXTENSIONS, "擴充功能…", None),
         &item(id::DEFAULT_BROWSER, "將 Lumen 設為預設瀏覽器…", None),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(Some("服務")),
@@ -271,6 +280,7 @@ pub fn build_main_menu(show_bar: bool, agent_on: bool) -> Menu {
         &item(id::BM_MANAGE, "書籤管理", acc(CMD_ALT, Code::KeyB)),
         &item(id::HISTORY, "歷程記錄", acc(CMD, Code::KeyY)),
         &item(id::DOWNLOADS, "下載項目", acc(CMD_ALT, Code::KeyL)),
+        &item(id::EXTENSIONS, "擴充功能", None),
         &PredefinedMenuItem::separator(),
         &item(id::PRINT, "列印…", acc(CMD, Code::KeyP)),
         &item(id::SAVE_AS, "另存新檔…", acc(CMD, Code::KeyS)),

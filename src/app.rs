@@ -14,7 +14,7 @@ use crate::history::History;
 use crate::private::Private;
 use crate::store::{self, Bookmarks, DownloadState, Downloads, Session, Sessions, Settings, Startup};
 use crate::{
-    Browser, Factory, UserEvent, agent, bookmarks, default_browser, dialogs, downloads, host_of, is_web, memory, menu, page, shields,
+    Browser, Factory, UserEvent, agent, bookmarks, default_browser, dialogs, downloads, extensions, host_of, is_web, memory, menu, page, shields,
     tabs, ui,
 };
 use objc2::MainThreadMarker;
@@ -31,7 +31,7 @@ use tao::platform::macos::WindowBuilderExtMacOS;
 use tao::window::{Window, WindowBuilder, WindowId};
 use wry::WebViewExtMacOS;
 
-type Target = EventLoopWindowTarget<UserEvent>;
+pub type Target = EventLoopWindowTarget<UserEvent>;
 
 /// 選完彈出選單後，指令最慢這麼久會送到
 const POPUP_REPLY: Duration = Duration::from_secs(1);
@@ -52,6 +52,8 @@ pub struct Shared {
     pub downloads_used: Cell<bool>,
     /// 關掉的分頁，給「重新開啟已關閉的分頁」用
     pub closed: RefCell<tabs::ClosedTabs>,
+    /// 裝了哪些擴充功能
+    pub extensions: extensions::State,
     /// AI agent 橋接（使用者在選單打開時才有）
     pub agent_bridge: RefCell<Option<agent::Bridge>>,
     /// Touch ID 驗證進行中
@@ -75,6 +77,7 @@ impl Shared {
         app_menu: menu::AppMenu,
         settings: Settings,
         downloads: Downloads,
+        extensions: extensions::State,
     ) -> Rc<Self> {
         let bookmarks = Bookmarks::load();
         Rc::new(Self {
@@ -88,6 +91,7 @@ impl Shared {
             downloads: RefCell::new(downloads),
             downloads_used: Cell::new(false),
             closed: RefCell::new(tabs::ClosedTabs::new()),
+            extensions,
             agent_bridge: RefCell::new(None),
             auth_in_flight: Cell::new(false),
             last_auth: Cell::new(None),
@@ -229,11 +233,12 @@ impl App {
         app.shields = app.shields_state();
         app.windows[active].focused_at = Instant::now();
         app.show_bookmarks();
+        app.sync_extensions();
         app
     }
 
     /// 開一個還沒有分頁的視窗；呼叫的人要馬上放分頁進去。
-    fn open_window(&mut self, target: &Target, frame: Option<Frame>, private: bool) -> &mut Browser {
+    pub fn open_window(&mut self, target: &Target, frame: Option<Frame>, private: bool) -> &mut Browser {
         let window = build_window(target, frame);
         let private = private.then(|| self.private().unwrap_or_else(Private::new));
         let browser = Browser::new(window, self.shared.clone(), private);
@@ -250,6 +255,7 @@ impl App {
     pub fn request_close_window(&mut self, id: WindowId) {
         if self.window_index(id).is_some_and(|i| self.windows[i].may_close_window()) {
             self.close_window(id);
+            self.sync_extensions();
         }
     }
 
@@ -295,12 +301,12 @@ impl App {
 
     /// 最近一次成為作用中的視窗。對話框開著或切到別的 App 時沒有任何視窗是 key，
     /// 所以用時間判斷，而不是問系統。
-    fn active_index(&self) -> usize {
+    pub fn active_index(&self) -> usize {
         self.windows.iter().enumerate().max_by_key(|(_, w)| w.focused_at).map_or(0, |(i, _)| i)
     }
 
     /// 最近使用的一般視窗；只剩私密視窗時是 None。
-    fn normal_index(&self) -> Option<usize> {
+    pub fn normal_index(&self) -> Option<usize> {
         let normal = self.windows.iter().enumerate().filter(|(_, w)| !w.is_private());
         normal.max_by_key(|(_, w)| w.focused_at).map(|(i, _)| i)
     }
@@ -363,6 +369,7 @@ impl App {
             | UserEvent::OpenUrls(_)
             | UserEvent::Omnibox(_)
             | UserEvent::ShowTab(_)
+            | UserEvent::Extension(_)
             | UserEvent::Agent(_) => None,
             #[cfg(feature = "selftest")]
             UserEvent::SelfTest(_) => None,
@@ -378,6 +385,7 @@ impl App {
         if store::revision() != before {
             self.shared_changed();
         }
+        self.sync_extensions();
     }
 
     fn dispatch(&mut self, event: UserEvent, target: &Target) {
@@ -423,6 +431,7 @@ impl App {
             UserEvent::Omnibox(ask) => self.answer(&ask),
             UserEvent::ShowTab(id) => self.show_tab(id),
             UserEvent::Agent(req) => self.handle_agent(req),
+            UserEvent::Extension(event) => self.handle_extension(event, target),
             #[cfg(feature = "selftest")]
             UserEvent::SelfTest(job) => job(self),
             // 其他的交給所屬的視窗
@@ -483,6 +492,7 @@ impl App {
     pub fn focused(&mut self, id: WindowId) {
         if let Some(i) = self.window_index(id) {
             self.windows[i].focused_at = Instant::now();
+            self.sync_extensions();
         }
     }
 
@@ -593,6 +603,7 @@ impl App {
     pub fn housekeeping(&self) {
         self.save_all();
         self.windows.iter().for_each(Browser::housekeeping);
+        self.check_extension_updates();
     }
 
     /// 有分頁用掉太多記憶體時，請 WebKit 把用不到的還給系統。

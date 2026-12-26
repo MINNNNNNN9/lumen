@@ -308,6 +308,8 @@ fn refresh(mode: Mode, extras: &[String]) -> Result<Option<Converted>, String> {
 
 thread_local! {
     static COMPILED: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
+    /// 更新前的那一批，分頁上可能還掛著，要用它們才拿得下來
+    static PREVIOUS: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
     static RULES: Cell<usize> = const { Cell::new(0) };
     /// 第幾次從規則庫載入
     static LOADS: Cell<usize> = const { Cell::new(0) };
@@ -409,7 +411,8 @@ pub fn load_cached(mtm: MainThreadMarker, on_done: impl Fn() + 'static, on_missi
                 if found.borrow().len() == total {
                     // 查詢期間可能又開始載入更新的，不要用舊的蓋掉新的
                     if LOADS.with(|l| l.get()) == batch {
-                        COMPILED.with(|c| *c.borrow_mut() = found.take());
+                        let old = COMPILED.with(|c| c.replace(found.take()));
+                        PREVIOUS.with(|p| *p.borrow_mut() = old);
                         RULES.with(|r| r.set(rules));
                     }
                     on_done();
@@ -523,7 +526,7 @@ fn remove_unused(keep: &[String]) {
 
 /// 套用到一個分頁。會先清掉舊規則，所以重複呼叫是安全的。
 pub fn attach(manager: &WKUserContentController) {
-    unsafe { manager.removeAllContentRuleLists() };
+    detach(manager);
     COMPILED.with(|c| {
         for list in c.borrow().iter() {
             unsafe { manager.addContentRuleList(list) };
@@ -531,8 +534,11 @@ pub fn attach(manager: &WKUserContentController) {
     });
 }
 
+/// 只拿掉我們自己的：擴充功能的規則也掛在同一個地方，全部清掉的話它們就失效了。
 pub fn detach(manager: &WKUserContentController) {
-    unsafe { manager.removeAllContentRuleLists() };
+    for lists in [&COMPILED, &PREVIOUS] {
+        lists.with(|l| l.borrow().iter().for_each(|list| unsafe { manager.removeContentRuleList(list) }));
+    }
 }
 
 pub fn is_ready() -> bool {

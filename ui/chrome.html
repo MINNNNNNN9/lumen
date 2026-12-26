@@ -245,6 +245,22 @@
   #downloads.unknown svg { animation: spin 1.2s linear infinite; }
   #downloads.unknown #dl-ring { stroke-dasharray: 25 75; }
   #downloads.unknown #dl-arrow { display: none; }
+  /* 擴充功能的按鈕：圖示由擴充功能提供，右下角是它的小標記 */
+  #extensions { display: flex; align-items: center; gap: 2px; flex: none; }
+  .ext { position: relative; }
+  .ext img { width: 18px; height: 18px; object-fit: contain; pointer-events: none; }
+  .ext.off { opacity: 0.45; }
+  .ext .badge {
+    position: absolute; right: 0; bottom: 1px; min-width: 13px; height: 12px; padding: 0 3px; border-radius: 6px;
+    background: var(--text-2); color: var(--toolbar); font-size: 9px; font-weight: 600; line-height: 12px; text-align: center;
+    pointer-events: none;
+  }
+  #omnibox #ext-install {
+    width: auto; padding: 0 10px; height: 24px; border-radius: 12px; font-size: 12px; white-space: nowrap;
+    background: var(--focus-ring); color: #fff;
+  }
+  #omnibox #ext-install:hover { filter: brightness(1.08); }
+  #omnibox #ext-install.quiet { background: var(--hover); color: var(--text-2); }
   .sep { width: 1px; height: 18px; background: var(--divider); margin: 0 4px; flex: none; }
 
   /* ---------- 書籤列 ---------- */
@@ -391,6 +407,7 @@
     <div id="omnibox">
       <div id="site-icon"></div>
       <input id="url" spellcheck="false" autocomplete="off" placeholder="搜尋或輸入網址" role="combobox" aria-controls="suggest" aria-expanded="false">
+      <div class="btn" id="ext-install" style="display:none"></div>
       <div class="btn" id="zoom" title="恢復實際大小 (⌘0)" style="display:none"></div>
       <div class="btn" id="capture" style="display:none"></div>
       <div class="btn" id="key" title="密碼" style="display:none">
@@ -404,6 +421,10 @@
       </div>
     </div>
 
+    <div id="extensions"></div>
+    <div class="btn" id="ext-all" title="擴充功能" style="display:none">
+      <svg viewBox="0 0 18 18"><path d="M7 4.6a1.7 1.7 0 1 1 3.4 0h3.1v3.3a1.7 1.7 0 1 1 0 3.4v3.2H3.6v-3.4a1.6 1.6 0 1 0 0-3.2V4.6z"/></svg>
+    </div>
     <div class="btn" id="downloads" title="下載項目 (⌥⌘L)" style="display:none">
       <svg viewBox="0 0 18 18"><circle id="dl-track" cx="9" cy="9" r="7.6"/><circle id="dl-ring" cx="9" cy="9" r="7.6" pathLength="100" transform="rotate(-90 9 9)"/><path id="dl-arrow" d="M9 3.5v7M6 8l3 3 3-3M4 14.5h10"/></svg>
     </div>
@@ -600,9 +621,49 @@
     $('star').title = state.bookmarked ? '編輯書籤 (⌘D)' : '將此分頁加入書籤 (⌘D)';
     $('site-icon').draggable = !!state.bookmarkable;
     $('site-icon').title = state.bookmarkable ? '拖到書籤列可以加入書籤' : '';
+    const add = $('ext-install');
+    add.style.display = state.store ? '' : 'none';
+    add.classList.toggle('quiet', state.store !== 'add');
+    add.textContent = { add: '加到 Lumen', busy: '正在安裝…', installed: '已安裝' }[state.store] || '';
+    add.title = state.store === 'add' ? '從商店安裝這個擴充功能' : '管理擴充功能';
     const sh = state.shields || {};
     $('shields').className = 'btn' + (!sh.applicable ? ' na' : (sh.on ? '' : ' off'));
     $('shields').title = !sh.applicable ? '廣告阻擋' : (sh.on ? '廣告阻擋已開啟' : '廣告阻擋已關閉');
+  }
+
+  // ---------- 擴充功能 ----------
+  let extButtons = [];
+  function renderExtensions({ any, buttons }) {
+    $('ext-all').style.display = any ? '' : 'none';
+    extButtons = buttons;
+    placeExtensions();
+  }
+  // 視窗窄的時候網址列優先，放不下的到拼圖選單裡找
+  function placeExtensions() {
+    const room = Math.max(0, Math.floor((innerWidth - 620) / 32));
+    // 名稱和圖示都是外來資料，不組 HTML
+    $('extensions').replaceChildren(...extButtons.slice(0, room).map((b) => {
+      const el = document.createElement('div');
+      el.className = 'btn ext' + (b.enabled ? '' : ' off');
+      el.dataset.id = b.id;
+      el.title = b.label;
+      if (b.icon) {
+        const img = document.createElement('img');
+        img.src = b.icon;
+        el.append(img);
+      } else {
+        el.textContent = [...b.label][0] || '?';
+      }
+      if (b.badge) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = b.badge;
+        el.append(badge);
+      }
+      el.onclick = () => ipc('extension', { text: b.id });
+      el.oncontextmenu = (e) => { e.preventDefault(); ipc('extensionMenu', { text: b.id, x: e.clientX, y: e.clientY }); };
+      return el;
+    }));
   }
 
   // ---------- 書籤列 ----------
@@ -1018,6 +1079,8 @@
   $('key').onclick = () => popupAt($('key'), 'passwords');
   $('shields').onclick = () => popupAt($('shields'), 'shields');
   $('downloads').onclick = () => ipc('downloads');
+  $('ext-install').onclick = () => state.store !== 'busy' && ipc('extensionInstall');
+  $('ext-all').onclick = () => { const r = $('ext-all').getBoundingClientRect(); ipc('extensions', { x: r.right - 220, y: r.bottom + 4 }); };
   $('menu').onclick = () => { const r = $('menu').getBoundingClientRect(); ipc('menu', { x: r.right - 240, y: r.bottom + 4 }); };
 
   // 分頁列空白處可以拖曳視窗、雙擊放大
@@ -1070,6 +1133,7 @@
     lastWidth = innerWidth;
     renderTabs();
     renderBookmarks();
+    placeExtensions();
     placePanel();
   });
 
@@ -1157,6 +1221,13 @@
         : '下載項目 (⌥⌘L)';
     },
     toast,
+    extensions: renderExtensions,
+    // 擴充功能的彈出視窗要指著哪裡：它的按鈕，沒有的話是拼圖
+    extensionAnchor(id) {
+      const own = [...document.querySelectorAll('.ext')].find((el) => el.dataset.id === id);
+      const r = (own || $('ext-all')).getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    },
     // ⌘D：等於按星號（不能加入書籤的頁面沒有星號）
     star() { if (state.bookmarkable) $('star').click(); },
     // 回報按鈕位置，讓原生選單彈在它下面

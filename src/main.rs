@@ -16,6 +16,7 @@ mod default_browser;
 mod dialogs;
 mod downloads;
 mod errorpage;
+mod extensions;
 mod filters;
 mod find;
 mod frame;
@@ -110,6 +111,7 @@ enum UserEvent {
     /// WebKit 規則庫裡找不到上次編譯的規則，要強制重新下載轉換
     ShieldsMissing,
     Download(downloads::Event),
+    Extension(extensions::Event),
     /// AI agent 橋接送來的請求
     Agent(agent::Request),
     /// 隔離環境的密碼腳本送來的訊息（來源已由 WebKit 驗證）
@@ -175,7 +177,7 @@ struct Tab {
     muted: bool,
     /// 正在播放聲音（靜音時仍然算）
     playing: bool,
-    /// 沒有 WebView 時，切過來要還原的瀏覽狀態（上一頁／下一頁）
+    /// 切過來要還原的瀏覽狀態（上一頁／下一頁）。還原好、第一個頁面出現之後就清掉
     state: Option<tabs::State>,
     /// 上次載入完的網址；又載入同一個就是重新載入，歷程不另外列一筆
     visited: String,
@@ -462,11 +464,18 @@ impl Factory {
         let p_title = self.proxy.clone();
         let weak: Weak<Factory> = Rc::downgrade(self);
         let shared = self.shared.clone();
-        let config = config.or_else(|| self.private.as_ref().map(|p| p.config()));
+        let config = config.or_else(|| match &self.private {
+            Some(private) => Some(private.config()),
+            None => extensions::config(url, MainThreadMarker::new()?),
+        });
+        let user_agent = match url.and_then(extensions::owner) {
+            Some(_) => extensions::user_agent(&self.shared.user_agent),
+            None => self.shared.user_agent.clone(),
+        };
         let mut builder = WebViewBuilder::new()
             .with_custom_protocol("lumen".into(), ui::protocol_for(self.private.is_some()))
             .with_bounds(self.content_rect())
-            .with_user_agent(&self.shared.user_agent)
+            .with_user_agent(&user_agent)
             .with_visible(false)
             .with_devtools(true)
             .with_back_forward_navigation_gestures(true)
@@ -551,6 +560,8 @@ struct Browser {
     /// 外框最近幾次當掉的時間
     chrome_crashes: Vec<Instant>,
     leaving: leaving::WindowState,
+    /// 工具列上的擴充功能按鈕是照什麼畫的：(版本, 分頁, 網址)
+    extensions_shown: RefCell<Option<(u64, u64, String)>>,
 }
 
 impl Browser {
@@ -618,6 +629,7 @@ impl Browser {
             bookmark_popup: Default::default(),
             chrome_crashes: Vec::new(),
             leaving: Default::default(),
+            extensions_shown: RefCell::default(),
         }
     }
 
@@ -661,6 +673,9 @@ impl Browser {
         self.window.set_visible(false);
         for (i, tab) in self.tabs.iter().enumerate() {
             self.remember_closed(tab, i);
+            if let Some(view) = &tab.view {
+                extensions::close_page(&tab.url, &view.webview());
+            }
         }
         let Self { window, factory, chrome, tabs, .. } = self;
         drop(tabs);
@@ -707,6 +722,11 @@ impl Browser {
     // ---------- 分頁 ----------
 
     fn new_tab(&mut self, url: &str, activate: bool) {
+        self.open_tab(url, activate);
+    }
+
+    /// 回傳新分頁的編號。
+    fn open_tab(&mut self, url: &str, activate: bool) -> u64 {
         let url = loadable(url);
         let id = self.factory.alloc_id();
         let view = self.factory.build(id, Some(&url), None);
@@ -715,6 +735,7 @@ impl Browser {
         if activate && url == ui::NEWTAB_URL {
             self.focus_omnibox();
         }
+        id
     }
 
     /// 新分頁一定插在作用中分頁之後（作用中的是釘選分頁時，放在所有釘選分頁之後），
@@ -749,7 +770,11 @@ impl Browser {
         if self.tabs[idx].view.is_none() {
             let id = self.tabs[idx].id;
             let url = loadable(&self.tabs[idx].url);
-            let state = self.tabs[idx].state.take();
+            if extensions::owner(&url).is_some() {
+                // 還原瀏覽狀態要用沒有網址的一般設定建立，那種 WebView 打不開擴充功能的頁面
+                self.tabs[idx].state = None;
+            }
+            let state = self.tabs[idx].state.clone();
             let view = self.factory.build(id, state.is_none().then_some(url.as_str()), None);
             self.apply_shields_to(&view, &url);
             if let Some(state) = state {
@@ -820,6 +845,9 @@ impl Browser {
             dialogs::close_for(Retained::as_ptr(&view.webview()) as usize, self.ns_window());
         }
         self.remember_closed(&tab, idx);
+        if let Some(view) = &tab.view {
+            extensions::close_page(&tab.url, &view.webview());
+        }
         drop(tab); // WebView 的 Drop 會把它從視窗移除
         if self.tabs.is_empty() {
             self.new_tab(ui::NEWTAB_URL, true);
@@ -903,17 +931,10 @@ impl Browser {
             self.new_tab(&url, true);
             return;
         }
-        self.forget_refusals(self.active);
-        // 不先改 tab.url：載入失敗時畫面還是舊頁面，網址要等 PageLoad 回報才更新
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.loading = true;
-        }
+        self.load_in_tab(self.active, &url);
         if let Some(view) = self.active_view() {
-            self.apply_shields_to(view, &url);
-            let _ = view.load_url(&url);
             let _ = view.focus();
         }
-        self.sync();
     }
 
     /// 使用者自己按的重新載入（按鈕、⌘R、⇧⌘R）。
@@ -973,6 +994,10 @@ impl Browser {
     }
 
     fn apply_shields_to(&self, view: &WebView, url: &str) {
+        // 擴充功能自己的頁面不擋
+        if extensions::owner(url).is_some() {
+            return;
+        }
         let manager = view.manager();
         if !self.settings.borrow().shields || (is_web(url) && !self.shields_on_for(url)) {
             shields::detach(&manager);
@@ -1455,6 +1480,9 @@ impl Browser {
         if req.page == "/settings" {
             return self.handle_settings(req);
         }
+        if req.page == "/extensions" {
+            return self.handle_extensions_page(req);
+        }
         let cmd = req.body["cmd"].as_str().unwrap_or_default();
         let reply = match (req.page.as_str(), cmd) {
             ("/history", _) => {
@@ -1762,6 +1790,7 @@ impl Browser {
             },
             "capture": { "camera": camera, "microphone": microphone },
             "fullscreen": self.window.fullscreen().is_some(),
+            "store": self.store_state(),
         });
         let _ = self.chrome.evaluate_script(&format!("window.lumen && lumen.update({state})"));
         let title = tab
@@ -1844,6 +1873,7 @@ impl Browser {
         let Ok(msg) = serde_json::from_str::<Ipc>(raw) else { return };
         match msg.cmd.as_str() {
             "ready" => {
+                self.extensions_shown.take();
                 self.sync();
                 self.push_downloads();
                 if self.tabs.get(self.active).is_some_and(|t| t.url == ui::NEWTAB_URL) {
@@ -1914,6 +1944,10 @@ impl Browser {
                 let m = menu::build_main_menu(self.settings.borrow().show_bookmarks_bar, self.agent_bridge.borrow().is_some());
                 self.popup(&m, msg.x, msg.y);
             }
+            "extension" => self.press_extension(&msg.text),
+            "extensionMenu" => self.show_extension_menu(&msg.text, msg.x, msg.y),
+            "extensions" => self.show_extensions_menu(msg.x, msg.y),
+            "extensionInstall" => self.install_from_store(),
             "drag" => {
                 let _ = self.window.drag_window();
             }
@@ -1934,6 +1968,10 @@ impl Browser {
         }
         if id.starts_with(id::BM_PREFIX) {
             self.handle_bookmark_menu(id);
+            return;
+        }
+        if id.starts_with(id::EXT_PREFIX) {
+            self.handle_extension_menu(id);
             return;
         }
         if id.starts_with(id::PW_PREFIX) {
@@ -2043,6 +2081,7 @@ impl Browser {
                     self.tabs[i].page.crashed = None;
                 }
                 if started {
+                    self.tabs[i].state = None;
                     let new_site = host_of(&real_url) != host_of(&self.tabs[i].url);
                     if new_site {
                         self.tabs[i].favicon = None;
@@ -2195,6 +2234,7 @@ impl Browser {
             | UserEvent::OpenUrls(_)
             | UserEvent::Omnibox(_)
             | UserEvent::ShowTab(_)
+            | UserEvent::Extension(_)
             | UserEvent::Agent(_) => {}
             UserEvent::ShieldsUpdated(_) | UserEvent::ShieldsLoaded(_) | UserEvent::ShieldsMissing => {}
             #[cfg(feature = "selftest")]
@@ -2288,14 +2328,17 @@ fn main() {
     let urls: Vec<String> =
         std::env::args().skip(1).filter(|a| !a.starts_with('-')).map(|a| resolve_input(&a)).collect();
     let agent_bridge = settings.agent_bridge;
-    let shared = Shared::new(proxy.clone(), safari_user_agent(), app_menu, settings, saved_downloads);
+    let user_agent = safari_user_agent();
+    let mtm = MainThreadMarker::new().expect("主執行緒");
+    extensions::init(proxy.clone(), mtm);
+    let installed = extensions::State::start(mtm);
+    let shared = Shared::new(proxy.clone(), user_agent, app_menu, settings, saved_downloads, installed);
     let mut app = App::new(&event_loop, shared, &urls);
     if agent_bridge {
         app.active().set_agent_bridge(true);
     }
 
     // 廣告阻擋：先載入快取的規則，背景再檢查是否需要更新
-    let mtm = MainThreadMarker::new().expect("主執行緒");
     let ready_proxy = proxy.clone();
     let missing_proxy = proxy.clone();
     shields::load_cached(
@@ -2328,6 +2371,7 @@ fn main() {
         }
         if now >= next_memory_check {
             app.trim_memory();
+            extensions::keep_awake();
             next_memory_check = now + memory::CHECK;
         }
         // 有分頁在載入時每秒確認一次狀態（停止、載入失敗都不會有事件）

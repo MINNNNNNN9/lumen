@@ -26,6 +26,7 @@ use wry::WebView;
 
 mod bookmarks;
 mod bundle;
+mod extensions;
 mod find_history;
 mod page;
 mod settings;
@@ -167,6 +168,11 @@ impl Server {
         if let Some(name) = path.strip_prefix("/bookmarks/") {
             return bookmarks::serve(stream, name);
         }
+        if path.starts_with("/extensions/") {
+            let body = extensions::serve(&path);
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+            return stream.write_all(&body);
+        }
         if path.starts_with("/settings/") {
             let (status, kind, body) = match settings::serve(&path) {
                 Some((kind, body)) => ("200 OK", kind, body),
@@ -304,6 +310,26 @@ impl Test {
         }
     }
 
+    /// 在擴充功能的彈出視窗執行 JavaScript；沒開著就是空的。
+    fn js_popup(&self, script: &str) -> String {
+        fn find(view: &objc2_app_kit::NSView) -> Option<objc2::rc::Retained<objc2_web_kit::WKWebView>> {
+            use objc2::Message;
+            if let Some(web) = view.downcast_ref::<objc2_web_kit::WKWebView>() {
+                return Some(web.retain());
+            }
+            view.subviews().iter().find_map(|v| find(&v))
+        }
+        let (tx, rx) = mpsc::channel();
+        let script = script.to_string();
+        self.on(move |b| {
+            let windows = b.ns_window().childWindows().map(|w| w.to_vec()).unwrap_or_default();
+            if let Some(view) = windows.iter().find_map(|w| find(&*w.contentView()?)) {
+                crate::page::run_quietly(&view, &script, move |r| drop(tx.send(r)));
+            }
+        });
+        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+    }
+
     fn page_text(&self) -> String {
         self.js(false, "document.hidden + ' ' + document.body.innerText")
     }
@@ -358,7 +384,7 @@ impl Test {
     }
 
     fn run(&self) {
-        let sections: [(&str, fn(&Test)); 19] = [
+        let sections: [(&str, fn(&Test)); 20] = [
             ("downloads", Self::downloads),
             ("find_history", find_history::run),
             ("bookmarks", bookmarks::run),
@@ -376,11 +402,15 @@ impl Test {
             ("windows", windows::run),
             ("private", windows::private),
             ("move_tab", windows::move_tab),
+            ("extensions", extensions::run),
             ("bundle", bundle::run),
             // 用到系統的列印，卡住時不影響其他段落
             ("page-printing", page::printing),
         ];
         let only = std::env::var("LUMEN_SELFTEST").unwrap_or_default();
+        // 要連真的商店和網站，結果會跟著它們變，所以指名才跑
+        let real: (&str, fn(&Test)) = ("real_extensions", extensions::real);
+        let sections = sections.into_iter().chain((only == real.0).then_some(real));
         let mut failed = Vec::new();
         for (name, section) in sections {
             if !only.is_empty() && !only.split(',').any(|n| n == name || name.split('-').next() == Some(n)) {

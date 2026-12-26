@@ -5,12 +5,15 @@ use std::sync::Mutex;
 use wry::WebViewId;
 use wry::http::{Request, Response, header::CONTENT_TYPE};
 
+/// 所有內部頁面的網址開頭
+pub const ORIGIN: &str = "lumen://app/";
 pub const CHROME_URL: &str = "lumen://app/chrome";
 pub const NEWTAB_URL: &str = "lumen://app/newtab";
 pub const HISTORY_URL: &str = "lumen://app/history";
 pub const DOWNLOADS_URL: &str = "lumen://app/downloads";
 pub const BOOKMARKS_URL: &str = "lumen://app/bookmarks";
 pub const SETTINGS_URL: &str = "lumen://app/settings";
+pub const EXTENSIONS_URL: &str = "lumen://app/extensions";
 
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 const NEWTAB_HTML: &str = include_str!("../ui/newtab.html");
@@ -18,6 +21,7 @@ const HISTORY_HTML: &str = include_str!("../ui/history.html");
 const DOWNLOADS_HTML: &str = include_str!("../ui/downloads.html");
 const BOOKMARKS_HTML: &str = include_str!("../ui/bookmarks.html");
 const SETTINGS_HTML: &str = include_str!("../ui/settings.html");
+const EXTENSIONS_HTML: &str = include_str!("../ui/extensions.html");
 
 /// 新分頁顯示的資料（常用網站、廣告阻擋狀態），由主執行緒更新。
 pub static NEWTAB_DATA: Mutex<String> = Mutex::new(String::new());
@@ -67,6 +71,7 @@ fn protocol(_id: WebViewId, req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]
         "/downloads" => respond("text/html; charset=utf-8", Cow::Borrowed(DOWNLOADS_HTML.as_bytes())),
         "/bookmarks" => respond("text/html; charset=utf-8", Cow::Borrowed(BOOKMARKS_HTML.as_bytes())),
         "/settings" => respond("text/html; charset=utf-8", Cow::Borrowed(SETTINGS_HTML.as_bytes())),
+        "/extensions" => respond("text/html; charset=utf-8", Cow::Borrowed(EXTENSIONS_HTML.as_bytes())),
         "/data.json" => {
             let data = NEWTAB_DATA.lock().map(|d| d.clone()).unwrap_or_default();
             let data = if data.is_empty() { "{}".to_string() } else { data };

@@ -19,7 +19,7 @@ pub fn data_dir() -> PathBuf {
 
 /// 讀不到檔案就用預設值。檔案在但解析失敗時，先把原檔改名備份再用預設值，
 /// 否則之後存檔會用空資料把它蓋掉（書籤就永久遺失了）。
-fn load<T: DeserializeOwned + Default>(name: &str) -> T {
+pub(crate) fn load<T: DeserializeOwned + Default>(name: &str) -> T {
     let path = data_dir().join(name);
     let Ok(bytes) = fs::read(&path) else { return T::default() };
     match serde_json::from_slice(&bytes) {
@@ -47,7 +47,7 @@ pub fn touch() {
 }
 
 /// 先寫暫存檔、確實寫進磁碟，再改名取代原檔，避免當機或斷電時把原檔弄壞。
-fn save<T: Serialize>(name: &str, value: &T) {
+pub(crate) fn save<T: Serialize>(name: &str, value: &T) {
     use std::io::Write;
     REVISION.fetch_add(1, Ordering::Relaxed);
     let Ok(bytes) = serde_json::to_vec_pretty(value) else { return };

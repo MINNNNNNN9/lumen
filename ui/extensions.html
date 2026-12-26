@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>擴充功能</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #e1e3ea;
+    --hover: rgba(29, 31, 37, 0.05);
+    --field: #ffffff;
+    --accent: #6b5cff;
+    --danger: #d6392c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --card: #23242a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.06);
+      --field: #15161a;
+      --accent: #8a7dff;
+      --danger: #ff6b5e;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 下面有些規則會設 display，要讓 hidden 屬性仍然有效 */
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  .page { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin-right: auto; }
+  button {
+    height: 34px; padding: 0 14px; border-radius: 9px; border: 1.5px solid var(--divider);
+    background: var(--card); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: var(--hover); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.danger { color: var(--danger); }
+  #note { color: var(--text-2); font-size: 13px; margin-bottom: 14px; min-height: 18px; }
+  .card { background: var(--card); border: 1px solid var(--divider); border-radius: 12px; padding: 16px 18px; }
+  .card + .card { margin-top: 12px; }
+  .top { display: flex; align-items: center; gap: 14px; }
+  .icon { width: 40px; height: 40px; flex: none; object-fit: contain; }
+  .icon.none { display: grid; place-items: center; border-radius: 9px; background: var(--hover); color: var(--text-2); font-weight: 600; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 600; }
+  .version { color: var(--text-3); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
+  .detail { color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+  .off .icon, .off .name { opacity: 0.5; }
+  .access { margin: 12px 0 0 54px; color: var(--text-2); font-size: 12.5px; }
+  .access li { margin-left: 16px; }
+  .warn { margin: 12px 0 0 54px; padding: 8px 12px; border-radius: 8px; background: var(--hover); font-size: 12.5px; overflow-wrap: anywhere; }
+  .warn.bad { color: var(--danger); }
+  .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 0 54px; }
+  .foot button { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+  .foot label { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: 13px; color: var(--text-2); }
+  /* 開關 */
+  .switch { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; flex: none; border-radius: 11px; background: var(--divider); position: relative; cursor: pointer; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { left: 18px; }
+  #empty { color: var(--text-3); text-align: center; padding: 72px 0; line-height: 1.8; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>擴充功能</h1>
+    <button id="check" hidden>檢查更新</button>
+    <button id="store">到 Chrome 線上應用程式商店</button>
+  </header>
+  <div id="note" role="status"></div>
+  <div id="list"></div>
+  <div id="empty" hidden></div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let latest = 0;
+  let shown = '';
+  let asking = null; // 按了一次「移除」、等第二次的那一個
+
+  // 和 Rust 的通道：送出請求，等同一個編號的回覆（見 src/internal.rs）
+  let seq = 0;
+  const waiting = new Map();
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.lumen !== 'reply') return;
+    const done = waiting.get(d.id);
+    if (!done) return;
+    waiting.delete(d.id);
+    let value = null;
+    try { value = JSON.parse(d.body); } catch (_) {}
+    done(value);
+  });
+  const call = (body) => new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // 名稱、說明和錯誤都是外來資料，一律用 textContent，不組 HTML
+  function build(item) {
+    const card = el('div', `card${item.enabled ? '' : ' off'}`);
+    card.dataset.id = item.id;
+    const top = el('div', 'top');
+    let icon;
+    if (item.icon) {
+      icon = el('img', 'icon');
+      icon.src = item.icon;
+      icon.alt = '';
+    } else {
+      icon = el('div', 'icon none', [...item.name][0] || '?');
+    }
+    const info = el('div', 'info');
+    const name = el('div', 'name', item.name);
+    name.append(el('span', 'version', item.version));
+    info.append(name, el('div', 'detail', item.description));
+    const power = el('input', 'switch power');
+    power.type = 'checkbox';
+    power.setAttribute('role', 'switch');
+    power.setAttribute('aria-label', `使用 ${item.name}`);
+    power.checked = item.enabled;
+    power.onchange = () => send({ cmd: 'enable', id: item.id, on: power.checked });
+    top.append(icon, info, power);
+    card.append(top);
+
+    if (item.waiting) {
+      const box = el('div', 'warn', `新版 ${item.waiting} 需要更多權限，同意後才會更新。 `);
+      const button = el('button', 'update', item.busy ? '正在更新…' : '查看並更新');
+      button.disabled = item.busy;
+      button.onclick = () => send({ cmd: 'update', id: item.id });
+      box.append(button);
+      card.append(box);
+    }
+    if (item.later) card.append(el('div', 'warn', `下次開啟 Lumen 時換成 ${item.version}。`));
+    if (item.problems.length) {
+      const title = item.failed ? '沒辦法執行：' : '有些功能在 Lumen 可能不能用：';
+      card.append(el('div', `warn${item.failed ? ' bad' : ''}`, title + item.problems.slice(0, 3).join('；')));
+    }
+    if (item.access.length) {
+      const list = el('ul', 'access');
+      list.append(...item.access.map((line) => el('li', '', line)));
+      card.append(list);
+    }
+
+    const foot = el('div', 'foot');
+    const label = el('label', '', '');
+    const show = el('input', 'show');
+    show.type = 'checkbox';
+    show.checked = item.shown;
+    show.onchange = () => send({ cmd: 'show', id: item.id, on: show.checked });
+    label.append(show, '在工具列顯示按鈕');
+    foot.append(label);
+    if (item.options) {
+      const options = el('button', 'options', '選項');
+      options.onclick = () => send({ cmd: 'options', id: item.id });
+      foot.append(options);
+    }
+    const remove = el('button', 'remove danger', asking === item.id ? '確定移除？它的設定也會刪掉' : '移除');
+    remove.onclick = () => {
+      if (asking !== item.id) {
+        asking = item.id;
+        shown = '';
+        return load();
+      }
+      asking = null;
+      send({ cmd: 'remove', id: item.id });
+    };
+    foot.append(remove);
+    card.append(foot);
+    return card;
+  }
+
+  async function send(body) {
+    await call(body);
+    load();
+  }
+
+  async function load() {
+    const ticket = ++latest;
+    const data = await call({ cmd: 'list' });
+    if (ticket !== latest || !data) return;
+    // 沒變就不重畫，按鈕才不會按到一半不見
+    const key = JSON.stringify([data, asking]);
+    if (key === shown) return;
+    shown = key;
+    $('list').replaceChildren(...data.items.map(build));
+    $('check').hidden = !data.items.length;
+    $('empty').hidden = !!data.items.length;
+    $('empty').textContent = data.available
+      ? '還沒有安裝擴充功能。到商店打開想要的擴充功能，再按網址列上的「加到 Lumen」。'
+      : '擴充功能需要 macOS 15.4 以上的版本。';
+    $('store').hidden = !data.available;
+  }
+
+  $('store').onclick = () => call({ cmd: 'store' });
+  $('check').onclick = async () => {
+    $('check').disabled = true;
+    $('note').textContent = '正在檢查更新…';
+    const reply = await call({ cmd: 'check' });
+    $('check').disabled = false;
+    $('note').textContent = !reply || reply.error ? `沒辦法檢查更新：${reply ? reply.error : ''}`
+      : reply.found ? `找到 ${reply.found} 個更新，正在下載。` : '都是最新版。';
+    load();
+  };
+  // 安裝、載入都要一點時間，頁面看得到時定期更新
+  setInterval(() => { if (!document.hidden) load(); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body>
+</html>
