@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>下載項目</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #e1e3ea;
+    --hover: rgba(29, 31, 37, 0.05);
+    --field: #ffffff;
+    --accent: #6b5cff;
+    --danger: #d6392c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --card: #23242a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.06);
+      --field: #15161a;
+      --accent: #8a7dff;
+      --danger: #ff6b5e;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 下面有些規則會設 display，要讓 hidden 屬性仍然有效 */
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  .page { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin-right: auto; }
+  button {
+    height: 34px; padding: 0 14px; border-radius: 9px; border: 1.5px solid var(--divider);
+    background: var(--card); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: var(--hover); }
+  #list { background: var(--card); border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 8px 10px 14px; }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .ext {
+    width: 38px; height: 38px; flex: none; border-radius: 9px; overflow: hidden;
+    display: grid; place-items: center; background: var(--hover); color: var(--text-2);
+    font-size: 10.5px; font-weight: 600;
+  }
+  .info { flex: 1; min-width: 0; }
+  .name, .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .detail { color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .failed .detail { color: var(--danger); }
+  .paused progress { opacity: 0.45; }
+  .canceled .name, .gone .name { color: var(--text-3); text-decoration: line-through; }
+  progress { display: block; width: 100%; height: 4px; margin: 6px 0 4px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--divider); }
+  progress::-webkit-progress-bar { background: var(--divider); }
+  progress::-webkit-progress-value { background: var(--accent); }
+  /* 大小不明：來回移動的色塊 */
+  progress:indeterminate { background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat var(--divider); animation: slide 1.4s ease-in-out infinite alternate; }
+  progress:indeterminate::-webkit-progress-bar { background: transparent; }
+  @keyframes slide { to { background-position: 100% 0; } }
+  .row button { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+  .row .del { width: 26px; height: 26px; flex: none; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 16px; line-height: 1; }
+  .row .del:hover { background: var(--hover); color: var(--danger); }
+  #empty { color: var(--text-3); text-align: center; padding: 72px 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>下載項目</h1>
+    <button id="clear" title="只清除紀錄，不會刪除檔案" hidden>清除紀錄</button>
+  </header>
+  <div id="list" hidden></div>
+  <div id="empty" hidden></div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const POLL_MS = 500;
+  let latest = 0;
+  let timer;
+
+  // 和 Rust 的通道：送出請求，等同一個編號的回覆（見 src/internal.rs）
+  let seq = 0;
+  const waiting = new Map();
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.lumen !== 'reply') return;
+    const done = waiting.get(d.id);
+    if (!done) return;
+    waiting.delete(d.id);
+    let value = null;
+    try { value = JSON.parse(d.body); } catch (_) {}
+    done(value);
+  });
+  const call = (body) => new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // 和 Finder 一樣用 1000 進位
+  function size(bytes) {
+    const units = ['位元組', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+    return `${i < 2 ? Math.round(bytes) : bytes.toFixed(1)} ${units[i]}`;
+  }
+  function left(seconds) {
+    if (seconds < 60) return `剩 ${Math.max(1, Math.round(seconds))} 秒`;
+    if (seconds < 3600) return `剩 ${Math.round(seconds / 60)} 分鐘`;
+    return `剩 ${(seconds / 3600).toFixed(1)} 小時`;
+  }
+  function when(secs) {
+    return new Date(secs * 1000).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+  }
+
+  // 每個進行中下載最近幾秒的（時間, 已收到），用來算速度
+  const samples = new Map();
+  function speed(item) {
+    const now = performance.now();
+    const list = samples.get(item.id) || [];
+    list.push([now, item.received]);
+    while (list.length > 2 && now - list[0][0] > 4000) list.shift();
+    samples.set(item.id, list);
+    const seconds = (now - list[0][0]) / 1000;
+    return seconds < 0.4 ? null : (item.received - list[0][1]) / seconds;
+  }
+
+  // 還沒有結果的：進行中或暫停中
+  const open = (item) => item.state === 'active' || item.state === 'paused';
+
+  function detail(item) {
+    const host = hostOf(item.source);
+    const parts = [];
+    if (item.state === 'active') {
+      const rate = speed(item);
+      parts.push(item.total ? `${size(item.received)}／${size(item.total)}` : size(item.received));
+      if (rate !== null) parts.push(`每秒 ${size(rate)}`);
+      if (rate > 0 && item.total) parts.push(left((item.total - item.received) / rate));
+    } else if (item.state === 'paused') {
+      parts.push('已暫停', item.total ? `${size(item.received)}／${size(item.total)}` : size(item.received));
+    } else if (item.state === 'done') {
+      parts.push(item.exists ? size(item.received) : '檔案已移走或刪除');
+    } else if (item.state === 'canceled') {
+      parts.push('已取消');
+    } else {
+      parts.push(`下載失敗${item.error ? `：${item.error}` : ''}`);
+    }
+    if (item.private) parts.push('私密視窗');
+    if (host) parts.push(host);
+    if (!open(item)) parts.push(when(item.started));
+    return parts.join(' · ');
+  }
+
+  // 檔名和網址都是外來資料，一律用 textContent，不組 HTML
+  function build(item) {
+    const gone = item.state === 'done' && !item.exists;
+    const node = el('div', `row ${item.state}${gone ? ' gone' : ''}`);
+    const dot = item.name.lastIndexOf('.');
+    const ext = dot > 0 ? item.name.slice(dot + 1).toUpperCase() : '';
+    node.append(el('span', 'ext', ext && ext.length <= 4 ? ext : '檔案'));
+    const info = el('div', 'info');
+    const name = el('div', 'name', item.name);
+    name.title = item.source ? `${item.name}\n${item.source}` : item.name;
+    info.append(name);
+    if (open(item)) info.append(el('progress'));
+    info.append(el('div', 'detail'));
+    node.append(info);
+    const action = (label, cmd) => {
+      const button = el('button', '', label);
+      button.addEventListener('click', async () => { await call({ cmd, id: item.id }); load(); });
+      node.append(button);
+      return button;
+    };
+    if (item.canPause) action('暫停', 'pause');
+    if (item.canResume) action('繼續', 'resume');
+    else if (item.canRetry) action('重新下載', 'retry');
+    if (open(item)) {
+      action('取消', 'cancel');
+    } else {
+      if (item.state !== 'canceled' && item.exists) action('在 Finder 中顯示', 'reveal');
+      const del = action('×', 'remove');
+      del.className = 'del';
+      del.title = '移除這筆紀錄（不會刪除檔案）';
+    }
+    return node;
+  }
+
+  // 狀態沒變的列只更新文字和進度，不重建：每半秒重建一次的話，按鈕會按不到
+  const rows = new Map();
+  function render(items) {
+    const list = $('list');
+    const keep = new Set();
+    items.forEach((item, i) => {
+      const key = [item.state, item.exists, item.canPause, item.canResume, item.canRetry].join();
+      let entry = rows.get(item.id);
+      if (!entry || entry.key !== key) {
+        if (entry) entry.node.remove();
+        entry = { key, node: build(item) };
+        rows.set(item.id, entry);
+      }
+      if (list.children[i] !== entry.node) list.insertBefore(entry.node, list.children[i] || null);
+      entry.node.querySelector('.detail').textContent = detail(item);
+      const bar = entry.node.querySelector('progress');
+      // 暫停中又不知道總大小：停在 0，不要顯示還在跑的動畫
+      if (bar && (item.total || item.state === 'paused')) bar.value = item.total ? Math.min(1, item.received / item.total) : 0;
+      if (item.state !== 'active') samples.delete(item.id);
+      keep.add(item.id);
+    });
+    for (const [id, entry] of rows) {
+      if (keep.has(id)) continue;
+      entry.node.remove();
+      rows.delete(id);
+      samples.delete(id);
+    }
+  }
+
+  async function load() {
+    clearTimeout(timer);
+    const ticket = ++latest;
+    const data = await call({ cmd: 'list' });
+    if (ticket !== latest) return; // 有更新的查詢在路上，丟掉這次的結果
+    const items = data ? data.items : [];
+    render(items);
+    $('list').hidden = !items.length;
+    $('empty').hidden = !!items.length;
+    $('empty').textContent = data ? '還沒有下載過檔案' : '讀不到下載紀錄';
+    $('clear').hidden = items.every(open);
+    // 下載中更新得快一點；沒有在下載時也偶爾看一下，頁面開著時可能有新的下載
+    if (!document.hidden) timer = setTimeout(load, items.some((i) => i.state === 'active') ? POLL_MS : POLL_MS * 4);
+  }
+
+  $('clear').addEventListener('click', async () => { await call({ cmd: 'clear' }); load(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body>
+</html>

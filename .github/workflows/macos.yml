@@ -1,0 +1,52 @@
+name: macOS
+
+# 只在程式碼有變動時跑：macOS 機器的 Actions 額度比較貴
+on:
+  push:
+    paths: ["src/**", "ui/**", "packaging/**", "scripts/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: 工具鏈
+        run: rustup update stable --no-self-update && rustup default stable && sw_vers
+      # 清單是別人的網站，斷線或搬家不代表我們的程式有錯，所以只提醒
+      - name: 過濾清單的網址還能用
+        continue-on-error: true
+        run: |
+          failed=0
+          for url in $(grep -oE 'https://[^"]+\.txt' src/filters.rs); do
+            if curl -sfL -m 60 -o "$RUNNER_TEMP/list.txt" "$url" && grep -qE '^(\[Adblock|! )' "$RUNNER_TEMP/list.txt"; then
+              echo "可以用：$url"
+            else
+              echo "::warning::清單抓不到，或內容不對：$url"
+              failed=1
+            fi
+          done
+          exit $failed
+      - name: 單元測試
+        run: cargo test --locked
+      - name: 編譯測試版
+        run: cargo build --locked --features selftest
+      - name: 打包成 Lumen.app
+        run: LUMEN_BINARY=target/debug/lumen scripts/bundle.sh
+      - name: 端對端測試（真的視窗與 WebKit）
+        timeout-minutes: 10
+        run: ./target/Lumen.app/Contents/MacOS/lumen

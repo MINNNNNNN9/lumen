@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>書籤</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #e1e3ea;
+    --hover: rgba(29, 31, 37, 0.05);
+    --selected: rgba(107, 92, 255, 0.14);
+    --field: #ffffff;
+    --accent: #6b5cff;
+    --danger: #d6392c;
+    --toast: #2b2d35;
+    --toast-text: #ffffff;
+    --toast-link: #b3aaff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --card: #23242a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.06);
+      --selected: rgba(138, 125, 255, 0.24);
+      --field: #15161a;
+      --accent: #8a7dff;
+      --danger: #ff6b5e;
+      --toast: #eceef2;
+      --toast-text: #1d1f25;
+      --toast-link: #5545e0;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 下面有些規則會設 display，要讓 hidden 屬性仍然有效 */
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  .page { max-width: 860px; margin: 0 auto; padding: 32px 24px 96px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  h1 { font-size: 22px; font-weight: 600; margin-right: auto; }
+  input {
+    height: 34px; padding: 0 12px;
+    border: 1.5px solid var(--divider); border-radius: 9px; outline: 0;
+    background: var(--field); color: var(--text); font: inherit;
+  }
+  input:focus { border-color: var(--accent); }
+  #q { width: 220px; }
+  button {
+    height: 34px; padding: 0 12px; border-radius: 9px; border: 1.5px solid var(--divider);
+    background: var(--card); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: var(--hover); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+
+  /* 選取時換成動作列，高度固定，清單才不會跳動 */
+  #bar { display: flex; align-items: center; gap: 8px; height: 40px; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+  #summary { color: var(--text-3); font-size: 12.5px; margin-right: auto; }
+  #actions { display: flex; gap: 6px; }
+  #actions button { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+
+  #list {
+    background: var(--card); border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; outline: 0;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #list:focus-visible { border-color: var(--accent); }
+  .row {
+    position: relative; display: flex; align-items: center; gap: 10px; height: 36px;
+    padding: 0 8px 0 calc(10px + var(--level) * 22px);
+  }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row:hover { background: var(--hover); }
+  .row.selected { background: var(--selected); }
+  .row.root .name { font-weight: 600; }
+  .row.dragging { opacity: 0.45; }
+  .twist {
+    width: 18px; height: 18px; flex: none; display: grid; place-items: center; color: var(--text-3);
+    border-radius: 5px; transition: transform 0.12s;
+  }
+  .twist.open { transform: rotate(90deg); }
+  .twist:hover { color: var(--text); }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .tile {
+    width: 20px; height: 20px; flex: none; border-radius: 5px;
+    display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600;
+  }
+  .folder-icon { width: 20px; flex: none; display: grid; place-items: center; color: var(--text-2); }
+  .folder-icon svg { width: 17px; height: 17px; }
+  .name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .where { flex: 1 1 0; min-width: 40px; color: var(--text-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ops { display: none; flex: none; gap: 2px; }
+  .row:hover .ops { display: flex; }
+  .ops button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); font-size: 12.5px; }
+  .ops button:hover { background: var(--hover); color: var(--text); }
+  .ops button.danger:hover { color: var(--danger); }
+  .hint { color: var(--text-3); font-size: 12.5px; }
+  .hint:hover { background: transparent; }
+
+  /* 拖曳時的落點 */
+  .row.before::after, .row.after::after {
+    content: ""; position: absolute; right: 8px; left: calc(10px + var(--level) * 22px); height: 2px;
+    border-radius: 1px; background: var(--accent); z-index: 1; pointer-events: none;
+  }
+  .row.before::after { top: -1.5px; }
+  .row.after::after { bottom: -1.5px; }
+  .row.into { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 6px; }
+
+  #empty { color: var(--text-3); text-align: center; padding: 72px 0; }
+  #more { display: block; margin: 20px auto 0; }
+  dialog {
+    margin: auto; padding: 22px; width: 400px; border: 1px solid var(--divider); border-radius: 14px;
+    background: var(--card); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+  dialog h3 { font-size: 16px; margin-bottom: 12px; }
+  dialog label { display: block; color: var(--text-2); font-size: 12.5px; margin-bottom: 12px; }
+  dialog input, dialog select { display: block; width: 100%; margin-top: 4px; }
+  dialog select {
+    height: 260px; padding: 4px; border: 1.5px solid var(--divider); border-radius: 9px; outline: 0;
+    background: var(--field); color: var(--text); font: inherit;
+  }
+  dialog select:focus { border-color: var(--accent); }
+  dialog p { color: var(--text-2); margin-bottom: 12px; }
+  dialog .error { color: var(--danger); font-size: 12.5px; min-height: 18px; margin-bottom: 8px; }
+  dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(620px, calc(100vw - 48px));
+    display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: 11px;
+    background: var(--toast); color: var(--toast-text); font-size: 13px; z-index: 5; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  }
+  #toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 5px 0; }
+  #toast button { height: 28px; border: 0; background: transparent; color: var(--toast-link); font-weight: 600; font-size: 13px; }
+  #toast button.x { color: inherit; opacity: 0.6; font-weight: 400; font-size: 16px; padding: 0 10px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>書籤</h1>
+    <input id="q" type="search" placeholder="搜尋名稱或網址" autocomplete="off" spellcheck="false">
+    <button id="new-bookmark">新增書籤</button>
+    <button id="new-folder">新增資料夾</button>
+    <button id="import" title="匯入從其他瀏覽器匯出的 HTML 書籤檔">匯入…</button>
+    <button id="export" title="匯出成 HTML 書籤檔，其他瀏覽器都能匯入">匯出…</button>
+  </header>
+  <div id="bar">
+    <span id="summary"></span>
+    <div id="actions" hidden>
+      <button id="open-sel">在新分頁開啟</button>
+      <button id="edit-sel">編輯…</button>
+      <button id="move-sel">移到…</button>
+      <button id="del-sel" class="danger">刪除</button>
+      <button id="clear-sel">取消選取</button>
+    </div>
+  </div>
+  <div id="list" role="tree" aria-multiselectable="true" tabindex="0" hidden></div>
+  <div id="empty" hidden></div>
+  <button id="more" hidden>顯示更多</button>
+</div>
+
+<dialog id="edit">
+  <h3 id="edit-title"></h3>
+  <label>名稱<input id="f-title" autocomplete="off"></label>
+  <label id="f-url-row">網址<input id="f-url" autocomplete="off" spellcheck="false" placeholder="example.com"></label>
+  <div class="error" id="edit-error"></div>
+  <div class="buttons"><button id="edit-cancel">取消</button><button id="edit-ok" class="primary">儲存</button></div>
+</dialog>
+
+<dialog id="move">
+  <h3 id="move-title"></h3>
+  <label>移到哪個資料夾的最後面？<select id="f-folder" size="12"></select></label>
+  <div class="error" id="move-error"></div>
+  <div class="buttons"><button id="move-cancel">取消</button><button id="move-ok" class="primary">移動</button></div>
+</dialog>
+
+<dialog id="confirm">
+  <h3 id="confirm-title"></h3>
+  <p>除了第一個，其他的等切換過去才會載入。</p>
+  <div class="buttons"><button id="confirm-cancel">取消</button><button id="confirm-ok" class="primary">全部開啟</button></div>
+</dialog>
+
+<div id="toast" role="status" hidden><span></span><button class="undo">復原</button><button class="x" title="關閉">×</button></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const PAGE = 500;
+  let limit = PAGE;
+
+  // 和 Rust 的通道：送出請求，等同一個編號的回覆（見 src/internal.rs）
+  let seq = 0;
+  const waiting = new Map();
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.lumen !== 'reply') return;
+    const done = waiting.get(d.id);
+    if (!done) return;
+    waiting.delete(d.id);
+    let value = null;
+    try { value = JSON.parse(d.body); } catch (_) {}
+    done(value);
+  });
+  const call = (body) => new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const icon = (d) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    node.setAttribute('viewBox', '0 0 16 16');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    node.append(path);
+    return node;
+  };
+  const CHEVRON = 'm6 4 4 4-4 4';
+  const FOLDER = 'M2 4.5c0-.6.4-1 1-1h3l1.5 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z';
+
+  // ---------- 資料 ----------
+  // 書籤用「位置」指名（bar/0/3），只在 `rev` 這個版本有效。每個請求都帶著看到位置
+  // 當時的版本，Rust 發現版本不同就不做，改把新的內容送回來。
+  let rev = '';
+  let roots = null;            // [書籤列, 其他書籤]
+  let undoAt = null;           // 可以復原的那個動作的編號
+  const selected = new Set();  // 位置
+  let anchor = null;           // 範圍選取的起點
+  let rows = [];               // 目前列出來的項目，由上到下
+  // 展開的資料夾用名稱記（位置會變），同名的兄弟再加上第幾個
+  const expanded = new Set(['bar', 'other']);
+
+  function build(list, parent) {
+    const same = new Map();
+    return list.map((b, i) => {
+      const nth = same.get(b.title) || 0;
+      if (b.children) same.set(b.title, nth + 1);
+      const node = { title: b.title, url: b.url, path: `${parent.path}/${i}`, index: i, parent, key: `${parent.key}\n${nth}\t${b.title}` };
+      if (b.children) node.children = build(b.children, node);
+      return node;
+    });
+  }
+
+  function take(data) {
+    if (!data || data.same) return;
+    const changed = data.rev !== rev;
+    rev = data.rev;
+    if (changed || !roots) {
+      endDrag(); // 清單要重畫，拖到一半的作廢
+      const bar = { title: '書籤列', path: 'bar', key: 'bar', root: true };
+      const other = { title: '其他書籤', path: 'other', key: 'other', root: true };
+      bar.children = build(data.bar, bar);
+      other.children = build(data.other, other);
+      roots = [bar, other];
+      selected.clear();
+      anchor = null;
+    }
+    const at = data.undo ? data.undo.at : null;
+    if (at !== undoAt) {
+      undoAt = at;
+      if (at) toast(data.undo.label, true); else $('toast').hidden = true;
+    }
+    render();
+  }
+
+  async function load() {
+    const data = await call({ cmd: 'list', rev });
+    if (data) return take(data);
+    if (!roots) {
+      $('empty').hidden = false;
+      $('empty').textContent = '讀不到書籤';
+    }
+  }
+
+  // 送出會改東西的請求。`seen` 是決定這個動作時的版本（表單開著時書籤可能已經變了）
+  async function act(body, seen = rev) {
+    // 改名、搬移後位置和名稱都變了，記得它原本是展開的
+    const one = seen === rev && (body.path || (body.paths && body.paths.length === 1 && body.paths[0]));
+    const oldKey = one && find(one).key;
+    const data = await call({ ...body, rev: seen });
+    take(data);
+    const moved = data && data.paths && data.paths.length === 1 && find(data.paths[0]);
+    if (oldKey && moved && moved.key !== oldKey) {
+      for (const key of [...expanded]) {
+        if (key === oldKey || key.startsWith(`${oldKey}\n`)) expanded.add(moved.key + key.slice(oldKey.length));
+      }
+    }
+    if (!data) toast('沒有完成，請再試一次');
+    else if (data.stale) toast('書籤剛才在別處變動過，已重新整理，請再試一次');
+    else if (data.paths) {
+      for (const path of data.paths) {
+        if (find(path)) selected.add(path);
+      }
+      reveal(data.paths[0]);
+    }
+    return data;
+  }
+
+  function find(path) {
+    const [root, ...at] = path.split('/');
+    let node = roots.find((r) => r.path === root);
+    for (const i of at) node = node && node.children && node.children[i];
+    return node;
+  }
+
+  // 展開上層，讓這個項目看得到
+  function reveal(path) {
+    const node = path && find(path);
+    if (!node) return render();
+    for (let up = node.parent; up; up = up.parent) expanded.add(up.key);
+    render();
+    const row = [...$('list').children].find((r) => r.dataset.path === path);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  const count = (nodes) => nodes.reduce((n, b) => n + (b.children ? count(b.children) : 1), 0);
+
+  // ---------- 畫面 ----------
+  const TILE_COLORS = ['#6b5cff', '#fb542b', '#1f9d6b', '#2a8be0', '#c0518f', '#b7791f'];
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+  }
+  const searching = () => $('q').value.trim();
+
+  // 要列出來的項目：平常是展開的樹，搜尋時是符合的書籤和資料夾
+  function visible() {
+    const out = [];
+    const terms = searching().toLowerCase().split(/\s+/).filter(Boolean);
+    const walk = (nodes, level) => {
+      for (const node of nodes) {
+        if (!terms.length) {
+          out.push({ node, level });
+          if (node.children && expanded.has(node.key)) {
+            if (node.children.length) walk(node.children, level + 1);
+            else out.push({ node, level: level + 1, hint: '（空白）' });
+          }
+        } else {
+          const text = `${node.title}\n${node.url || ''}`.toLowerCase();
+          if (!node.root && terms.every((t) => text.includes(t))) out.push({ node, level: 0 });
+          if (node.children) walk(node.children, 0);
+        }
+      }
+    };
+    walk(roots, 0);
+    return out;
+  }
+
+  // 名稱和網址都是外來資料，一律用 textContent，不組 HTML
+  function rowFor({ node, level, hint }) {
+    const row = el('div', 'row');
+    row.style.setProperty('--level', level);
+    if (hint) {
+      row.classList.add('hint');
+      row.append(el('span', 'twist'), el('span', '', hint));
+      return row;
+    }
+    row.dataset.path = node.path;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-level', level + 1);
+    row.classList.toggle('root', !!node.root);
+    const twist = el('span', 'twist');
+    row.append(twist);
+    if (node.children) {
+      if (!searching()) {
+        const open = expanded.has(node.key);
+        row.setAttribute('aria-expanded', open);
+        twist.classList.toggle('open', open);
+        twist.append(icon(CHEVRON));
+      }
+      const box = el('span', 'folder-icon');
+      box.append(icon(FOLDER));
+      row.append(box);
+    } else {
+      const host = hostOf(node.url);
+      const tile = el('span', 'tile', (host[0] || '?').toUpperCase());
+      let sum = 0;
+      for (const c of host) sum += c.charCodeAt(0);
+      tile.style.background = TILE_COLORS[sum % TILE_COLORS.length];
+      row.append(tile);
+    }
+    const name = el('span', 'name', node.title || node.url);
+    name.title = node.url ? `${node.title}\n${node.url}` : node.title;
+    let where = node.children ? `${node.children.length} 項` : hostOf(node.url) || node.url;
+    if (searching()) {
+      const trail = [];
+      for (let up = node.parent; up; up = up.parent) trail.unshift(up.title);
+      where = `${where} · ${trail.join(' › ')}`;
+    }
+    row.append(name, el('span', 'where', where));
+    const ops = el('span', 'ops');
+    const op = (label, run, cls) => {
+      const button = el('button', cls, label);
+      button.addEventListener('click', (e) => { e.stopPropagation(); run(); });
+      ops.append(button);
+    };
+    if (!node.children) op('開啟', () => open([node.path]));
+    else if (count(node.children)) op('全部開啟', () => open([node.path]));
+    if (!node.root) {
+      op('編輯', () => editNode(node));
+      op('刪除', () => act({ cmd: 'remove', paths: [node.path] }), 'danger');
+      row.draggable = !searching();
+    }
+    row.append(ops);
+    return row;
+  }
+
+  function render() {
+    if (!roots) return;
+    rows = visible();
+    const list = $('list');
+    list.textContent = '';
+    for (const item of rows.slice(0, limit)) list.append(rowFor(item));
+    $('more').hidden = rows.length <= limit;
+    const query = searching();
+    const total = count(roots[0].children) + count(roots[1].children);
+    list.hidden = !rows.length;
+    $('empty').hidden = !!rows.length;
+    $('empty').textContent = `找不到符合「${query}」的書籤`;
+    $('summary').dataset.text = query ? (rows.length ? `找到 ${rows.length} 個` : '') : `共 ${total} 個書籤`;
+    paintSelection();
+  }
+
+  function paintSelection() {
+    for (const row of $('list').children) {
+      const on = selected.has(row.dataset.path);
+      row.classList.toggle('selected', on);
+      if (row.dataset.path) row.setAttribute('aria-selected', on);
+    }
+    $('actions').hidden = !selected.size;
+    $('summary').textContent = selected.size ? `已選 ${selected.size} 項` : $('summary').dataset.text;
+    $('edit-sel').hidden = selected.size !== 1;
+  }
+
+  let toastTimer;
+  function toast(text, undo) {
+    const box = $('toast');
+    box.querySelector('span').textContent = text;
+    box.querySelector('.undo').hidden = !undo;
+    box.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { box.hidden = true; }, undo ? 12000 : 5000);
+  }
+  $('toast').querySelector('.x').addEventListener('click', () => { $('toast').hidden = true; });
+  $('toast').querySelector('.undo').addEventListener('click', () => { $('toast').hidden = true; act({ cmd: 'undo' }); });
+
+  // ---------- 選取 ----------
+  const rowPath = (e) => {
+    const row = e.target.closest('.row');
+    return row && row.dataset.path;
+  };
+  const selectable = () => rows.slice(0, limit).filter((r) => !r.hint && !r.node.root).map((r) => r.node.path);
+  function selectOnly(path) {
+    selected.clear();
+    selected.add(path);
+    anchor = path;
+    paintSelection();
+  }
+  function toggleFolder(node) {
+    if (expanded.has(node.key)) expanded.delete(node.key); else expanded.add(node.key);
+    render();
+  }
+
+  $('list').addEventListener('click', (e) => {
+    const path = rowPath(e);
+    if (!path) return;
+    const node = find(path);
+    if (node.children && !searching() && (node.root || e.target.closest('.twist'))) return toggleFolder(node);
+    if (node.root) return;
+    if (e.shiftKey && anchor) {
+      const all = selectable();
+      const [a, b] = [all.indexOf(anchor), all.indexOf(path)].sort((x, y) => x - y);
+      if (a < 0) return selectOnly(path);
+      selected.clear();
+      for (const p of all.slice(a, b + 1)) selected.add(p);
+      paintSelection();
+    } else if (e.metaKey || e.ctrlKey) {
+      if (!selected.delete(path)) selected.add(path);
+      anchor = path;
+      paintSelection();
+    } else {
+      selectOnly(path);
+    }
+  });
+  $('list').addEventListener('dblclick', (e) => {
+    const path = rowPath(e);
+    if (!path || e.target.closest('.twist, .ops')) return;
+    const node = find(path);
+    if (node.root) return;
+    if (!node.children) open([path]);
+    else if (searching()) { $('q').value = ''; expanded.add(node.key); reveal(path); }
+    else toggleFolder(node);
+  });
+  $('list').addEventListener('auxclick', (e) => {
+    const path = rowPath(e);
+    if (e.button === 1 && path && !find(path).children) open([path]);
+  });
+  // ⌘ 組合鍵都先給了選單列，這裡只收得到沒有 ⌘ 的
+  $('list').addEventListener('keydown', (e) => {
+    const all = selectable();
+    const one = selected.size === 1 ? find([...selected][0]) : null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const from = all.indexOf(anchor);
+      const to = from < 0 ? 0 : Math.max(0, Math.min(all.length - 1, from + (e.key === 'ArrowDown' ? 1 : -1)));
+      if (!all.length) return;
+      if (e.shiftKey) { selected.add(all[to]); anchor = all[to]; paintSelection(); } else selectOnly(all[to]);
+      const row = [...$('list').children].find((r) => r.dataset.path === all[to]);
+      row.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowRight' && one && one.children && !searching()) {
+      expanded.add(one.key);
+      render();
+    } else if (e.key === 'ArrowLeft' && one && !searching()) {
+      if (one.children && expanded.has(one.key)) { expanded.delete(one.key); render(); }
+      else if (!one.parent.root) selectOnly(one.parent.path);
+    } else if (e.key === 'Enter' && selected.size) {
+      open([...selected]);
+    } else if ((e.key === 'Backspace' || e.key === 'Delete') && selected.size) {
+      act({ cmd: 'remove', paths: [...selected] });
+    } else if (e.key === 'Escape') {
+      selected.clear();
+      paintSelection();
+    } else return;
+    e.preventDefault();
+  });
+
+  // ---------- 動作 ----------
+  async function open(paths, confirmed = false, seen = rev) {
+    const data = await act({ cmd: 'open', paths, confirmed }, seen);
+    if (!data) return;
+    if (data.error) toast(data.error);
+    if (!data.confirm) return;
+    $('confirm-title').textContent = `要開啟 ${data.confirm} 個分頁嗎？`;
+    $('confirm-ok').onclick = () => { $('confirm').close(); open(paths, true, seen); };
+    $('confirm').showModal();
+  }
+  $('confirm-cancel').onclick = () => $('confirm').close();
+
+  // 新的東西放哪裡：選了資料夾就放進去，選了書籤就放它後面，都沒選就放書籤列
+  function destination() {
+    const node = selected.size === 1 ? find([...selected][0]) : null;
+    if (!node) return { parent: 'bar' };
+    return node.children ? { parent: node.path } : { parent: node.parent.path, index: node.index + 1 };
+  }
+
+  // 編輯和新增共用的表單；`send(名稱, 網址)` 回傳 Rust 的回覆
+  function form({ heading, title = '', url, ok = '儲存' }, body) {
+    const seen = rev;
+    $('edit-title').textContent = heading;
+    $('f-title').value = title;
+    $('f-url').value = url || '';
+    $('f-url-row').hidden = url === undefined;
+    $('edit-error').textContent = '';
+    $('edit-ok').textContent = ok;
+    $('edit-ok').onclick = async () => {
+      const data = await act({ ...body, title: $('f-title').value, url: $('f-url').value }, seen);
+      if (data && data.error) $('edit-error').textContent = data.error; else $('edit').close();
+    };
+    $('edit').showModal();
+    $('f-title').focus();
+    $('f-title').select();
+  }
+  function editNode(node) {
+    const heading = node.children ? '重新命名資料夾' : '編輯書籤';
+    form({ heading, title: node.title, url: node.children ? undefined : node.url }, { cmd: 'edit', path: node.path });
+  }
+  $('edit-cancel').onclick = () => $('edit').close();
+  for (const input of [$('f-title'), $('f-url')]) {
+    input.addEventListener('keydown', (e) => {
+      // 輸入法選字時按的 Enter 不算送出（WebKit 這時回報 keyCode 229）
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      $('edit-ok').click();
+    });
+  }
+
+  function moveSelected() {
+    const seen = rev;
+    const paths = [...selected];
+    const inside = (path) => paths.some((p) => path === p || path.startsWith(`${p}/`));
+    const box = $('f-folder');
+    box.textContent = '';
+    const walk = (nodes, level) => {
+      for (const node of nodes) {
+        if (!node.children || inside(node.path)) continue;
+        const option = el('option', '', `${'　'.repeat(level)}${node.title}`);
+        option.value = node.path;
+        box.append(option);
+        walk(node.children, level + 1);
+      }
+    };
+    walk(roots, 0);
+    const first = find(paths[0]);
+    box.value = first.parent.path;
+    $('move-title').textContent = paths.length === 1 ? `移動「${first.title || first.url}」` : `移動 ${paths.length} 個項目`;
+    $('move-error').textContent = '';
+    $('move-ok').onclick = async () => {
+      if (!box.value) return;
+      const data = await act({ cmd: 'move', paths, parent: box.value }, seen);
+      if (data && data.error) $('move-error').textContent = data.error; else $('move').close();
+    };
+    $('move').showModal();
+    box.focus();
+  }
+  $('move-cancel').onclick = () => $('move').close();
+  $('f-folder').addEventListener('dblclick', (e) => { if (e.target.tagName === 'OPTION') $('move-ok').click(); });
+  $('f-folder').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('move-ok').click(); } });
+
+  $('new-bookmark').onclick = () => form({ heading: '新增書籤', url: '', ok: '新增' }, { cmd: 'newBookmark', ...destination() });
+  $('new-folder').onclick = () => form({ heading: '新增資料夾', title: '新資料夾', ok: '新增' }, { cmd: 'newFolder', ...destination() });
+  $('import').onclick = () => call({ cmd: 'import' });
+  $('export').onclick = () => call({ cmd: 'export' });
+  $('open-sel').onclick = () => open([...selected]);
+  $('edit-sel').onclick = () => editNode(find([...selected][0]));
+  $('move-sel').onclick = moveSelected;
+  $('del-sel').onclick = () => act({ cmd: 'remove', paths: [...selected] });
+  $('clear-sel').onclick = () => { selected.clear(); paintSelection(); };
+
+  // ---------- 拖曳 ----------
+  // 正在拖的位置，和當時的版本。拖曳中清單重畫會讓拖曳中斷，但版本不符時也不會搬錯
+  let drag = null;
+  const clearMarks = () => {
+    for (const row of $('list').querySelectorAll('.before, .after, .into')) row.classList.remove('before', 'after', 'into');
+  };
+
+  // 滑鼠底下的落點：{ row, mark, parent, index }
+  function spot(e) {
+    let row = e.target.closest && e.target.closest('.row');
+    if (!row) return null;
+    // 「（空白）」那列等於它上面的資料夾
+    if (!row.dataset.path) row = row.previousElementSibling;
+    const node = find(row.dataset.path);
+    if (!node || drag.paths.some((p) => node.path === p || node.path.startsWith(`${p}/`))) return null;
+    const r = row.getBoundingClientRect();
+    const y = (e.clientY - r.top) / r.height;
+    if (node.children && (node.root || (y > 0.28 && y < 0.72))) return { row, mark: 'into', parent: node.path };
+    if (y < 0.5) return { row, mark: 'before', parent: node.parent.path, index: node.index };
+    // 展開的資料夾，下緣接著的是它的第一個項目
+    if (node.children && node.children.length && expanded.has(node.key)) return { row, mark: 'after', parent: node.path, index: 0 };
+    return { row, mark: 'after', parent: node.parent.path, index: node.index + 1 };
+  }
+
+  $('list').addEventListener('dragstart', (e) => {
+    const path = rowPath(e);
+    if (!path || searching() || find(path).root) return;
+    if (!selected.has(path)) selectOnly(path);
+    drag = { paths: [...selected], rev };
+    for (const row of $('list').children) row.classList.toggle('dragging', selected.has(row.dataset.path));
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'copyMove';
+      const { url, title } = find(path);
+      // 拖到別的 App 或書籤列時給網址
+      if (url && /^https?:/i.test(url)) e.dataTransfer.setData('text/uri-list', url);
+      e.dataTransfer.setData('text/plain', url || title);
+    }
+  });
+  $('list').addEventListener('dragover', (e) => {
+    if (!drag) return;
+    clearMarks();
+    const at = spot(e);
+    if (!at) return;
+    e.preventDefault();
+    at.row.classList.add(at.mark);
+  });
+  $('list').addEventListener('dragleave', (e) => { if (!$('list').contains(e.relatedTarget)) clearMarks(); });
+  $('list').addEventListener('drop', (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    const at = spot(e);
+    const { paths, rev: seen } = drag;
+    endDrag();
+    if (at) act({ cmd: 'move', paths, parent: at.parent, index: at.index }, seen).then((d) => { if (d && d.error) toast(d.error); });
+  });
+  function endDrag() {
+    drag = null;
+    clearMarks();
+    for (const row of $('list').querySelectorAll('.dragging')) row.classList.remove('dragging');
+  }
+  document.addEventListener('dragend', endDrag);
+  // 拖到畫面上下緣時捲動
+  document.addEventListener('dragover', (e) => {
+    if (!drag) return;
+    if (e.clientY < 70) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 50) window.scrollBy(0, 14);
+  });
+
+  // ---------- 其他 ----------
+  let typing;
+  $('q').addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => { limit = PAGE; selected.clear(); anchor = null; render(); }, 120);
+  });
+  $('more').addEventListener('click', () => { limit += PAGE; render(); });
+  // 別處改了書籤時 Rust 會通知；切回這個分頁時也看一下
+  window.addEventListener('lumen-bookmarks', load);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>新分頁</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+    color: #fff;
+    overflow: hidden;
+    background:
+      radial-gradient(1200px 700px at 15% 110%, rgba(255, 105, 64, 0.55), transparent 60%),
+      radial-gradient(900px 600px at 90% -10%, rgba(116, 92, 255, 0.65), transparent 60%),
+      radial-gradient(800px 500px at 60% 60%, rgba(40, 160, 255, 0.25), transparent 70%),
+      linear-gradient(160deg, #1b1446 0%, #2a1d5c 40%, #3a1c4a 75%, #4a1f2e 100%);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .page { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; }
+
+  /* 左上角統計 */
+  .stats { position: absolute; top: 28px; left: 32px; display: flex; gap: 28px; }
+  .stat .num { font-size: 34px; font-weight: 500; letter-spacing: -0.5px; }
+  .stat .num.green { color: #6fe0b0; }
+  .stat .num.purple { color: #b9a8ff; }
+  .stat .label { font-size: 12px; opacity: 0.75; margin-top: 2px; }
+  .stats-title { position: absolute; top: 10px; left: 32px; font-size: 11px; opacity: 0.6; letter-spacing: 0.3px; }
+
+  /* 右上角時鐘 */
+  .clock { position: absolute; top: 22px; right: 36px; font-size: 44px; font-weight: 300; letter-spacing: -1px; text-shadow: 0 2px 16px rgba(0,0,0,0.25); }
+
+  .center { margin-top: 24vh; width: min(640px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 36px; }
+
+  form.search {
+    width: 100%;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    border-radius: 25px;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+    color: #1d1f25;
+  }
+  form.search svg { width: 18px; height: 18px; stroke: #6b7084; fill: none; stroke-width: 1.8; stroke-linecap: round; flex: none; }
+  form.search input { flex: 1; border: 0; outline: 0; background: transparent; font: 16px -apple-system, "PingFang TC", sans-serif; color: inherit; user-select: text; -webkit-user-select: text; }
+  form.search input::placeholder { color: #8b8fa3; }
+
+  .sites { display: grid; grid-template-columns: repeat(4, 96px); gap: 14px 18px; justify-content: center; }
+  .site {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 10px 4px; border-radius: 14px; text-decoration: none; color: #fff;
+  }
+  .site:hover { background: rgba(255, 255, 255, 0.12); }
+  .site .tile {
+    width: 56px; height: 56px; border-radius: 14px;
+    background: rgba(255, 255, 255, 0.92);
+    display: grid; place-items: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    font-size: 22px; font-weight: 600; color: #4a3fbf;
+  }
+  .site .tile img { width: 30px; height: 30px; border-radius: 6px; }
+  .site .name { font-size: 12px; max-width: 88px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0,0,0,0.35); }
+  .empty { opacity: 0.7; font-size: 13px; }
+
+  /* 私密視窗 */
+  :root[data-private] body {
+    background:
+      radial-gradient(1000px 640px at 85% -10%, rgba(140, 104, 255, 0.4), transparent 60%),
+      linear-gradient(160deg, #150b2b 0%, #21133f 55%, #2c1a52 100%);
+  }
+  .private { display: none; max-width: 520px; padding: 20px 24px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); line-height: 1.65; }
+  .private h1 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+  .private p { font-size: 13.5px; opacity: 0.85; }
+  .private p + p { margin-top: 8px; }
+  :root[data-private] .private { display: block; }
+  :root[data-private] .sites, :root[data-private] .visited { display: none; }
+
+  .footer { position: absolute; bottom: 18px; right: 28px; font-size: 11px; opacity: 0.55; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="stats-title">廣告阻擋</div>
+  <div class="stats">
+    <div class="stat"><div class="num green" id="rules">—</div><div class="label">條過濾規則</div></div>
+    <div class="stat visited"><div class="num purple" id="sites">—</div><div class="label">個造訪過的網頁</div></div>
+  </div>
+  <div class="clock" id="clock"></div>
+
+  <div class="center">
+    <form class="search" id="search">
+      <svg viewBox="0 0 18 18"><circle cx="8" cy="8" r="5.5"/><path d="m12.5 12.5 3.5 3.5"/></svg>
+      <input id="q" placeholder="搜尋網路" autocomplete="off">
+    </form>
+    <div class="sites" id="sites-grid"></div>
+    <div class="private">
+      <h1>這是私密視窗</h1>
+      <p>關掉所有私密視窗後，這裡的瀏覽紀錄、Cookie 和網站資料都會消失，也不會儲存密碼。下載的檔案和加入的書籤會留著。</p>
+      <p>你去的網站、公司或學校的網路，以及網路業者仍然看得到你的活動。</p>
+    </div>
+  </div>
+  <div class="footer">Lumen · Rust + WebKit</div>
+</div>
+<script>
+  const pad = (n) => String(n).padStart(2, '0');
+  const tick = () => { const d = new Date(); document.getElementById('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  tick();
+  setInterval(tick, 5000);
+
+  const fmt = (n) => n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : String(n);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const loaded = fetch('lumen://app/data.json').then((r) => r.json());
+  // 用設定的搜尋引擎；資料還沒到就按 Enter 時，等它到了再送出
+  document.getElementById('search').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = document.getElementById('q').value.trim();
+    const engine = (await loaded).search;
+    if (!text || !engine || !/^https?:\/\//i.test(engine.template)) return;
+    location.href = engine.template.split('%s').join(encodeURIComponent(text));
+  });
+
+  loaded.then((data) => {
+    if (data.search) document.getElementById('q').placeholder = `用 ${data.search.name} 搜尋網路`;
+    document.getElementById('rules').textContent = data.shieldsOn === false ? '已關閉' : data.shieldsReady ? fmt(data.rules || 0) : '準備中';
+    if ('private' in document.documentElement.dataset) return;
+    document.getElementById('sites').textContent = fmt(data.sites || 0);
+    const grid = document.getElementById('sites-grid');
+    const sites = data.topSites || [];
+    if (!sites.length) {
+      grid.outerHTML = '<div class="empty">常去的網站會出現在這裡</div>';
+      return;
+    }
+    grid.innerHTML = sites.map((s) => {
+      let host = '', origin = '';
+      try { const u = new URL(s.url); host = u.hostname.replace(/^www\./, ''); origin = u.origin; } catch (_) {}
+      const name = (s.title || host).split(/[-|–·:]/)[0].trim() || host;
+      const letter = esc((host[0] || '?').toUpperCase());
+      return `<a class="site" href="${esc(s.url)}" title="${esc(s.title)}\n${esc(s.url)}">
+        <div class="tile"><img src="${esc(origin)}/favicon.ico" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${letter}'}))"></div>
+        <div class="name">${esc(name)}</div></a>`;
+    }).join('');
+  }).catch(() => {});
+
+</script>
+</body>
+</html>

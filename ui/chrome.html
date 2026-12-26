@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Lumen</title>
+<style>
+  :root {
+    --frame: #e6e7ec;
+    --tab-hover: #f1f2f5;
+    --toolbar: #ffffff;
+    --omnibox: #f0f1f4;
+    --omnibox-focus: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #d4d6de;
+    --hover: rgba(29, 31, 37, 0.07);
+    --press: rgba(29, 31, 37, 0.12);
+    --focus-ring: #6b5cff;
+    --shields: #1f9d6b;
+    --error: #d93a3a;
+    --toast: #2b2d35;
+    --toast-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --frame: #0f1014;
+      --tab-hover: #1d1e23;
+      --toolbar: #23242a;
+      --omnibox: #15161a;
+      --omnibox-focus: #15161a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.08);
+      --press: rgba(255, 255, 255, 0.14);
+      --focus-ring: #8a7dff;
+      --toast: #eceef2;
+      --toast-text: #1d1f25;
+    }
+  }
+  /* 私密視窗：深淺色模式都用同一套深紫色，一眼就認得出來 */
+  :root[data-private] {
+    --frame: #1a0f33;
+    --tab-hover: #281a4a;
+    --toolbar: #33215c;
+    --omnibox: #221444;
+    --omnibox-focus: #1a0f33;
+    --text: #f1ecff;
+    --text-2: #beb0e2;
+    --text-3: #9686c2;
+    --divider: #4a3680;
+    --hover: rgba(255, 255, 255, 0.09);
+    --press: rgba(255, 255, 255, 0.16);
+    --focus-ring: #a48fff;
+    --shields: #4fcf9c;
+    --error: #ff7b7b;
+    --toast: #f1ecff;
+    --toast-text: #1a0f33;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: transparent; /* 建議面板打開時，面板旁邊要看得到網頁；各列自己有背景 */
+    color: var(--text);
+    font: 12px/1.3 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- 分頁列 ---------- */
+  #tabstrip {
+    height: 38px;
+    background: var(--frame);
+    display: flex;
+    align-items: flex-end;
+    padding: 0 8px 0 80px;
+    gap: 0;
+  }
+  body.fullscreen #tabstrip { padding-left: 8px; }
+  /* 縮到最小寬度還放不下時橫向捲動。左右各留 10px 給作用中分頁的圓角，不會被裁掉 */
+  #tabs, #pinned { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0 10px; margin: 0 -10px; overflow: auto hidden; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar, #pinned::-webkit-scrollbar { display: none; }
+  #tabs { flex: 0 1 auto; }
+  /* 釘選的分頁不跟著捲動 */
+  #pinned { flex: none; max-width: 50%; }
+  #pinned:empty { display: none; }
+  /* 中間空 10px，捲動的分頁才不會蓋到釘選的 */
+  #pinned:not(:empty) + #tabs { margin-left: 0; }
+  .tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    width: 236px;
+    flex: 0 1 236px;
+    min-width: 40px;
+    padding: 0 8px 0 12px;
+    border-radius: 9px 9px 0 0;
+    color: var(--text-2);
+  }
+  .tab::after {  /* 分頁之間的分隔線 */
+    content: "";
+    position: absolute;
+    right: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 1px;
+    background: var(--divider);
+  }
+  .tab.active::after, .tab:hover::after, .tab.before-active::after, .tab.before-hover::after { display: none; }
+  .tab:hover:not(.active) { background: var(--tab-hover); margin-bottom: 4px; height: 28px; border-radius: 8px; }
+  .tab.active {
+    background: var(--toolbar);
+    color: var(--text);
+    z-index: 1;
+  }
+  /* 作用中分頁底部的圓角弧線，和工具列連在一起 */
+  .tab.active::before, .tab.active > .curve-r {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: 10px;
+    height: 10px;
+    pointer-events: none;
+  }
+  .tab.active::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--toolbar) 10px); }
+  .tab.active > .curve-r { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--toolbar) 10px); }
+  .tab .icon { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+  .tab .icon img { width: 16px; height: 16px; border-radius: 3px; }
+  .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; mask-image: linear-gradient(90deg, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .tab .close {
+    width: 20px; height: 20px; border-radius: 5px; flex: none;
+    display: grid; place-items: center; color: var(--text-2);
+    visibility: hidden;
+  }
+  .tab .close svg { width: 12px; height: 12px; stroke-width: 2; }
+  .tab:hover .close, .tab.active .close { visibility: visible; }
+  .tab .close:hover { background: var(--hover); color: var(--text); }
+  .tab.pinned { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .tab.pinned .title, .tab.pinned .close { display: none; }
+  .tab .sound { width: 20px; height: 20px; border-radius: 5px; flex: none; display: none; place-items: center; }
+  .tab.sounding .sound { display: grid; }
+  .tab .sound svg { width: 14px; height: 14px; }
+  .tab .sound:hover { background: var(--hover); color: var(--text); }
+  /* 只有圖示的分頁：縮成圖示右下角的小標記。太小了按不準，所以不能按，用右鍵選單 */
+  .tab.pinned .sound, .tab.narrow .sound {
+    position: absolute; left: calc(50% + 1px); bottom: 3px; width: 13px; height: 13px;
+    border-radius: 50%; background: var(--toolbar); pointer-events: none;
+  }
+  .tab.pinned .sound svg, .tab.narrow .sound svg { width: 11px; height: 11px; stroke-width: 2; }
+  .tab.narrow.active:not(.pinned) .sound { display: none; }
+  .tab.narrow { padding: 0; justify-content: center; }
+  .tab.narrow .title, .tab.narrow:not(.active) .close { display: none; }
+  .tab.narrow.active:not(.pinned) .icon { display: none; }
+  .tab.dragging { opacity: 0.5; }
+  /* 正在使用相機或麥克風的分頁 */
+  .tab .rec { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--error); flex: none; }
+  .tab.capturing .rec { display: block; }
+  .tab.pinned .rec, .tab.narrow .rec { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid var(--divider); border-top-color: var(--focus-ring);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #newtab {
+    width: 28px; height: 28px; margin: 0 0 3px 6px; border-radius: 7px; flex: none;
+    display: grid; place-items: center; color: var(--text-2);
+  }
+  #newtab:hover { background: var(--hover); color: var(--text); }
+  #tabstrip .drag-space { flex: 1; height: 100%; }
+  #private-badge {
+    display: none; align-items: center; gap: 5px; flex: none; align-self: center;
+    height: 22px; padding: 0 10px 0 8px; margin-left: 8px; border-radius: 11px;
+    background: var(--toolbar); color: var(--text); font-size: 11.5px; pointer-events: none;
+  }
+  :root[data-private] #private-badge { display: flex; }
+  #private-badge svg { width: 14px; height: 14px; stroke-width: 1.4; }
+
+  /* ---------- 工具列 ---------- */
+  #toolbar {
+    height: 40px;
+    background: var(--toolbar);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .btn {
+    width: 30px; height: 30px; border-radius: 8px; flex: none;
+    display: grid; place-items: center; color: var(--text);
+  }
+  .btn svg { width: 18px; height: 18px; }
+  .btn:hover:not(.disabled) { background: var(--hover); }
+  .btn:active:not(.disabled) { background: var(--press); }
+  .btn.disabled { color: var(--text-3); opacity: 0.6; }
+  #omnibox {
+    flex: 1;
+    min-width: 120px;
+    height: 32px;
+    margin: 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px 0 10px;
+    border-radius: 10px;
+    background: var(--omnibox);
+    border: 1.5px solid transparent;
+  }
+  #omnibox:hover { filter: brightness(0.985); }
+  #omnibox.focused { background: var(--omnibox-focus); border-color: var(--focus-ring); filter: none; }
+  #site-icon { color: var(--text-2); display: grid; place-items: center; width: 18px; }
+  #site-icon svg { width: 14px; height: 14px; }
+  #url {
+    flex: 1; min-width: 0; height: 100%;
+    border: 0; outline: 0; background: transparent;
+    color: var(--text); font: 13.5px -apple-system, BlinkMacSystemFont, "PingFang TC", sans-serif;
+    user-select: text; -webkit-user-select: text; cursor: text;
+  }
+  #url::placeholder { color: var(--text-3); }
+  #omnibox .btn { width: 26px; height: 26px; border-radius: 7px; }
+  #omnibox .btn svg { width: 16px; height: 16px; }
+  #omnibox #zoom { width: auto; padding: 0 7px; color: var(--text-2); font-size: 12px; background: var(--hover); height: 22px; }
+  #omnibox #zoom:hover { background: var(--press); }
+  #star.on { color: #4c6fff; }
+  #star.on svg { fill: currentColor; }
+  #key.pending { color: #4c6fff; }
+  #capture { color: var(--error); }
+  #shields { color: var(--shields); }
+  #shields svg { width: 19px; height: 19px; }
+  #shields.off { color: var(--text-3); }
+  #shields.na { color: var(--text-3); opacity: 0.55; }
+  /* 下載中：箭頭縮小，外圈顯示進度；大小不明時外圈轉動 */
+  #dl-track, #dl-ring { display: none; stroke-width: 1.8; }
+  #dl-track { stroke: var(--divider); }
+  #dl-ring { stroke: var(--focus-ring); stroke-dasharray: 0 100; stroke-linecap: butt; }
+  #downloads.busy #dl-track, #downloads.busy #dl-ring { display: block; }
+  #downloads.busy #dl-arrow { transform: translate(9px, 9px) scale(0.6) translate(-9px, -9px); stroke-width: 2.4; }
+  #downloads.unknown svg { animation: spin 1.2s linear infinite; }
+  #downloads.unknown #dl-ring { stroke-dasharray: 25 75; }
+  #downloads.unknown #dl-arrow { display: none; }
+  .sep { width: 1px; height: 18px; background: var(--divider); margin: 0 4px; flex: none; }
+
+  /* ---------- 書籤列 ---------- */
+  #bookmarks {
+    position: relative;
+    height: 30px;
+    background: var(--toolbar);
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    padding: 0 8px 2px;
+    gap: 2px;
+    overflow: hidden;
+  }
+  body.no-bar #bookmarks { display: none; }
+  body.no-bar #toolbar { border-bottom: 1px solid var(--divider); }
+  .bm {
+    display: flex; align-items: center; gap: 6px;
+    height: 24px; max-width: 170px; padding: 0 8px;
+    border-radius: 6px; color: var(--text); flex: none;
+  }
+  .bm:hover { background: var(--hover); }
+  .bm:active { background: var(--press); }
+  .bm img, .bm svg { width: 14px; height: 14px; flex: none; border-radius: 2px; }
+  .bm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bm.hidden { display: none; }
+  .bm.dragging { opacity: 0.45; }
+  .bm.into { background: var(--press); box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+  /* 拖曳時的落點 */
+  #bm-drop { position: absolute; top: 4px; width: 2px; height: 20px; border-radius: 1px; background: var(--focus-ring); pointer-events: none; }
+  #bm-more { margin-left: auto; }
+  #bm-empty { color: var(--text-3); padding: 0 8px; white-space: nowrap; }
+  #bm-empty a { color: var(--focus-ring); cursor: pointer; }
+
+  /* ---------- 尋找列 ---------- */
+  #findbar {
+    height: 36px;
+    background: var(--toolbar);
+    border-bottom: 1px solid var(--divider);
+    display: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 0 8px 2px;
+  }
+  body.find #findbar { display: flex; }
+  /* 尋找列開著時，底線由它負責，上面那條不要重複 */
+  body.find #bookmarks, body.find.no-bar #toolbar { border-bottom: 0; }
+  #find-status { color: var(--text-3); margin-right: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #find-input {
+    width: 280px; height: 26px; padding: 0 9px;
+    border: 1.5px solid transparent; border-radius: 8px; outline: 0;
+    background: var(--omnibox); color: var(--text);
+    font: 13px -apple-system, BlinkMacSystemFont, "PingFang TC", sans-serif;
+    user-select: text; -webkit-user-select: text; cursor: text;
+  }
+  #find-input:focus { border-color: var(--focus-ring); background: var(--omnibox-focus); }
+  #find-input.miss { border-color: var(--error); }
+  #find-input::placeholder { color: var(--text-3); }
+  #findbar .btn { width: 26px; height: 26px; border-radius: 7px; }
+  #findbar .btn svg { width: 16px; height: 16px; }
+
+  /* ---------- 網址列建議、搜尋分頁 ---------- */
+  #suggest {
+    position: fixed;
+    top: 78px;
+    max-height: min(316px, calc(100vh - 92px));
+    padding: 5px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background: var(--toolbar);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    overflow-y: auto;
+    z-index: 20;
+  }
+  #suggest[hidden] { display: none; }
+  .sg {
+    display: flex; align-items: center; gap: 10px;
+    height: 34px; padding: 0 6px 0 9px; border-radius: 8px;
+  }
+  .sg:hover { background: var(--hover); }
+  .sg.sel { background: var(--press); }
+  .sg > .icon { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--text-2); }
+  .sg > .icon img { width: 16px; height: 16px; border-radius: 3px; }
+  .sg > .text { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; font-size: 13px; }
+  .sg .title { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .sg .addr { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; }
+  .sg .title:empty, .sg .addr:empty { display: none; }
+  .sg .title:empty + .addr { color: var(--text); font-size: 13px; }
+  .sg b { font-weight: 650; }
+  .sg .tag { flex: none; padding: 2px 8px; border-radius: 6px; background: var(--hover); color: var(--text-2); font-size: 11.5px; }
+  .sg .forget { width: 22px; height: 22px; border-radius: 6px; flex: none; display: none; place-items: center; color: var(--text-2); }
+  .sg .forget svg { width: 12px; height: 12px; stroke-width: 2; }
+  .sg:hover .forget, .sg.sel .forget { display: grid; }
+  .sg .forget:hover { background: var(--hover); color: var(--text); }
+  #suggest .none { padding: 8px 10px; color: var(--text-3); }
+
+  /* ---------- 提示訊息 ---------- */
+  #toast {
+    position: fixed;
+    right: 96px;
+    top: 44px;
+    max-width: 420px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--toast);
+    color: var(--toast-text);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.15s, transform 0.15s;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #toast.show { opacity: 1; transform: none; pointer-events: auto; }
+  #toast.clickable { cursor: pointer; }
+</style>
+</head>
+<body>
+  <div id="tabstrip">
+    <div id="pinned"></div>
+    <div id="tabs"></div>
+    <div id="newtab" title="新增分頁 (⌘T)">
+      <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
+    </div>
+    <div class="drag-space"></div>
+    <div id="private-badge"><svg viewBox="0 0 16 16"><path d="M1.8 7.2h12.4M4 7l.9-3.4c.1-.5.7-.8 1.2-.6L8 3.6l1.9-.6c.5-.2 1.1.1 1.2.6L12 7"/><circle cx="4.9" cy="10.6" r="2"/><circle cx="11.1" cy="10.6" r="2"/><path d="M6.9 10.4c.7-.5 1.5-.5 2.2 0"/></svg>私密</div>
+  </div>
+
+  <div id="toolbar">
+    <div class="btn" id="back" title="上一頁 (⌘[)">
+      <svg viewBox="0 0 18 18"><path d="M11 4 6 9l5 5"/></svg>
+    </div>
+    <div class="btn" id="forward" title="下一頁 (⌘])">
+      <svg viewBox="0 0 18 18"><path d="m7 4 5 5-5 5"/></svg>
+    </div>
+    <div class="btn" id="reload" title="重新載入 (⌘R)">
+      <svg viewBox="0 0 18 18" id="reload-icon"><path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v3h-3"/></svg>
+    </div>
+
+    <div id="omnibox">
+      <div id="site-icon"></div>
+      <input id="url" spellcheck="false" autocomplete="off" placeholder="搜尋或輸入網址" role="combobox" aria-controls="suggest" aria-expanded="false">
+      <div class="btn" id="zoom" title="恢復實際大小 (⌘0)" style="display:none"></div>
+      <div class="btn" id="capture" style="display:none"></div>
+      <div class="btn" id="key" title="密碼" style="display:none">
+        <svg viewBox="0 0 16 16"><circle cx="5.5" cy="8" r="2.8"/><path d="M8.3 8h5.4M11.5 8v2.2M13.7 8v1.6"/></svg>
+      </div>
+      <div class="btn" id="star" title="將此分頁加入書籤 (⌘D)">
+        <svg viewBox="0 0 16 16"><path d="m8 2 1.8 3.8 4.1.5-3 2.8.8 4.1L8 11.2l-3.7 2 .8-4.1-3-2.8 4.1-.5z"/></svg>
+      </div>
+      <div class="btn" id="shields" title="廣告阻擋">
+        <svg viewBox="0 0 20 20"><path d="M10 2.2 3.6 4.6v4.6c0 4 2.7 7.3 6.4 8.6 3.7-1.3 6.4-4.6 6.4-8.6V4.6z" fill="currentColor" fill-opacity=".14"/><path d="m7.2 10 2 2 3.8-4"/></svg>
+      </div>
+    </div>
+
+    <div class="btn" id="downloads" title="下載項目 (⌥⌘L)" style="display:none">
+      <svg viewBox="0 0 18 18"><circle id="dl-track" cx="9" cy="9" r="7.6"/><circle id="dl-ring" cx="9" cy="9" r="7.6" pathLength="100" transform="rotate(-90 9 9)"/><path id="dl-arrow" d="M9 3.5v7M6 8l3 3 3-3M4 14.5h10"/></svg>
+    </div>
+    <div class="sep"></div>
+    <div class="btn" id="menu" title="自訂及管理 Lumen">
+      <svg viewBox="0 0 18 18"><path d="M3.5 5h11M3.5 9h11M3.5 13h11"/></svg>
+    </div>
+  </div>
+
+  <div id="bookmarks"></div>
+  <div id="findbar">
+    <span id="find-status" role="status"></span>
+    <input id="find-input" spellcheck="false" autocomplete="off" placeholder="在此頁面尋找">
+    <div class="btn" id="find-prev" title="上一個 (⇧⌘G)">
+      <svg viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></svg>
+    </div>
+    <div class="btn" id="find-next" title="下一個 (⌘G)">
+      <svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+    </div>
+    <div class="btn" id="find-close" title="關閉 (Esc)">
+      <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+    </div>
+  </div>
+  <div id="suggest" role="listbox" hidden></div>
+  <div id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const ipc = (cmd, extra = {}) => window.ipc.postMessage(JSON.stringify({ cmd, ...extra }));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const ICON = {
+    globe: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.7 1.8 2.5 3.8 2.5 6S9.7 12.2 8 14C6.3 12.2 5.5 10.2 5.5 8S6.3 3.8 8 2z"/></svg>',
+    lock: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+    info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01"/></svg>',
+    search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
+    folder: '<svg viewBox="0 0 16 16"><path d="M2 4.5c0-.6.4-1 1-1h3l1.5 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg>',
+    newtab: '<svg viewBox="0 0 16 16" style="color:#1f9d6b"><path d="M8 2.2 3 4v3.6c0 3.1 2.1 5.7 5 6.7 2.9-1 5-3.6 5-6.7V4z" fill="currentColor" fill-opacity=".18"/></svg>',
+    close: '<svg viewBox="0 0 12 12"><path d="m3 3 6 6M9 3l-6 6"/></svg>',
+    camera: '<svg viewBox="0 0 16 16"><rect x="1.8" y="4" width="8.7" height="8" rx="1.8" fill="currentColor" fill-opacity=".18"/><path d="m10.5 7.3 3.7-2.1v5.6l-3.7-2.1"/></svg>',
+    mic: '<svg viewBox="0 0 16 16"><rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2" fill="currentColor" fill-opacity=".18"/><path d="M3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2.2"/></svg>',
+    reload: '<path d="M14.5 9a5.5 5.5 0 1 1-1.6-3.9M14.5 3.5v3h-3"/>',
+    stop: '<path d="m4.5 4.5 9 9M13.5 4.5l-9 9"/>',
+    more: '<svg viewBox="0 0 16 16"><path d="m4 4 4 4-4 4M9 4l4 4-4 4"/></svg>',
+    playing: '<svg viewBox="0 0 16 16"><path d="M3 6.2v3.6h2.2L8.5 12.6V3.4L5.2 6.2zM11 6a2.8 2.8 0 0 1 0 4M12.8 4a5.6 5.6 0 0 1 0 8"/></svg>',
+    muted: '<svg viewBox="0 0 16 16"><path d="M3 6.2v3.6h2.2L8.5 12.6V3.4L5.2 6.2zM10.8 5.8l3.8 4.4M14.6 5.8l-3.8 4.4"/></svg>',
+    clock: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.3 1.6"/></svg>',
+    star: '<svg viewBox="0 0 16 16"><path d="m8 2 1.8 3.8 4.1.5-3 2.8.8 4.1L8 11.2l-3.7 2 .8-4.1-3-2.8 4.1-.5z"/></svg>',
+  };
+
+  let state = { tabs: [], active: 0, bar: [] };
+  let editing = false;
+  let dragFrom = null;
+
+  const favicon = (src) => src
+    ? `<img src="${esc(src)}" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__globe))">`
+    : ICON.globe;
+  window.__globe = ICON.globe;
+
+  // ---------- 分頁 ----------
+  // 每個分頁的元素重複使用：每次更新都重建的話，轉圈圈會一直從頭開始，拖曳也可能中斷
+  const tabEls = new Map();
+
+  function newTabEl(id) {
+    const el = document.createElement('div');
+    el.className = 'tab';
+    el.draggable = true;
+    el.innerHTML = `<div class="icon"></div><div class="title"></div><div class="rec" title="正在使用相機或麥克風"></div><div class="sound"></div><div class="close" title="關閉分頁 (⌘W)">${ICON.close}</div><div class="curve-r"></div>`;
+    el.addEventListener('mousedown', (e) => {
+      // 按著 Control 點是開右鍵選單，不要切換分頁
+      if (e.button === 0 && !e.ctrlKey && !e.target.closest('.close, .sound')) ipc('selectTab', { id });
+    });
+    el.querySelector('.sound').addEventListener('click', () => ipc('toggleMute', { id }));
+    el.addEventListener('contextmenu', (e) => ipc('tabMenu', { id, x: e.clientX, y: e.clientY }));
+    el.addEventListener('auxclick', (e) => { if (e.button === 1) ipc('closeTab', { id }); });
+    el.querySelector('.close').addEventListener('click', (e) => { e.stopPropagation(); ipc('closeTab', { id }); });
+    el.addEventListener('mouseenter', () => { if (el.previousSibling) el.previousSibling.classList.add('before-hover'); });
+    el.addEventListener('mouseleave', () => { if (el.previousSibling) el.previousSibling.classList.remove('before-hover'); });
+    el.addEventListener('dragstart', (e) => { dragFrom = id; el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+    el.addEventListener('dragend', () => { el.classList.remove('dragging'); dragFrom = null; });
+    el.addEventListener('dragover', (e) => { if (canDrop(id)) e.preventDefault(); });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (canDrop(id)) ipc('moveTab', { id: dragFrom, to: state.tabs.findIndex((t) => t.id === id) });
+      dragFrom = null;
+    });
+    return el;
+  }
+
+  // 釘選和一般的分頁不能互相拖（Rust 那邊也會擋）
+  function canDrop(onto) {
+    const [a, b] = [dragFrom, onto].map((id) => state.tabs.find((t) => t.id === id));
+    return !!a && !!b && a !== b && !a.pinned === !b.pinned;
+  }
+
+  const setHtml = (el, html) => { if (el.lastHtml !== html) el.innerHTML = el.lastHtml = html; };
+
+  let shownActive = null;
+  function renderTabs() {
+    const box = $('tabs');
+    const active = state.tabs[state.active];
+    // 使用者自己捲到別處看時，不要因為背景分頁有動靜就捲回來
+    const follow = active?.id !== shownActive || isVisible(tabEls.get(shownActive));
+    const pinned = state.tabs.filter((t) => t.pinned).length;
+    const width = $('tabstrip').clientWidth - 80 - 60 - pinned * 40 - $('private-badge').offsetWidth;
+    const narrow = width / Math.max(1, state.tabs.length - pinned) < 72;
+
+    for (const [id, el] of tabEls) {
+      if (state.tabs.some((t) => t.id === id)) continue;
+      el.remove();
+      tabEls.delete(id);
+    }
+    state.tabs.forEach((t, i) => {
+      if (!tabEls.has(t.id)) tabEls.set(t.id, newTabEl(t.id));
+      const el = tabEls.get(t.id);
+      el.classList.toggle('active', i === state.active);
+      el.classList.toggle('before-active', i === state.active - 1);
+      el.classList.toggle('pinned', !!t.pinned);
+      el.classList.toggle('narrow', narrow && !t.pinned);
+      el.title = t.title;
+      setHtml(el.querySelector('.icon'), t.loading ? '<div class="spinner"></div>' : (t.newtab ? ICON.newtab : favicon(t.favicon)));
+      el.querySelector('.title').textContent = t.title || '新分頁';
+      el.classList.toggle('capturing', !!t.capture);
+      const sound = el.querySelector('.sound');
+      el.classList.toggle('sounding', !!(t.playing || t.muted));
+      setHtml(sound, t.muted ? ICON.muted : ICON.playing);
+      sound.title = t.muted ? '取消分頁靜音' : '將分頁靜音';
+      const [parent, at] = t.pinned ? [$('pinned'), i] : [box, i - pinned];
+      if (parent.children[at] !== el) parent.insertBefore(el, parent.children[at] || null);
+    });
+    shownActive = active?.id;
+    if (follow) reveal(tabEls.get(shownActive));
+  }
+
+  function isVisible(el) {
+    if (!el) return false;
+    const [r, box] = [el.getBoundingClientRect(), el.parentElement.getBoundingClientRect()];
+    return r.right > box.left && r.left < box.right;
+  }
+
+  // 捲到看得見，旁邊再多露出一點，看得出來還有別的分頁
+  function reveal(el) {
+    if (!el) return;
+    const [r, box] = [el.getBoundingClientRect(), el.parentElement.getBoundingClientRect()];
+    if (r.left < box.left + 30) el.parentElement.scrollLeft -= box.left + 30 - r.left;
+    else if (r.right > box.right - 30) el.parentElement.scrollLeft += r.right - box.right + 30;
+  }
+
+  for (const box of [$('tabs'), $('pinned')]) {
+    // 一般滑鼠只有上下滾輪，當成橫向捲動
+    box.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || box.scrollWidth <= box.clientWidth) return;
+      box.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+    // 拖到邊緣時跟著捲，才放得到看不見的位置
+    box.addEventListener('dragover', (e) => {
+      if (dragFrom === null) return;
+      const r = box.getBoundingClientRect();
+      if (e.clientX < r.left + 40) box.scrollLeft -= 12;
+      else if (e.clientX > r.right - 40) box.scrollLeft += 12;
+    });
+  }
+  $('tabstrip').addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---------- 工具列 ----------
+  function displayUrl(url) {
+    return url.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+  }
+
+  function renderToolbar() {
+    if (sug.mode === 'url') $('url').placeholder = placeholder();
+    $('back').classList.toggle('disabled', !state.canBack);
+    $('forward').classList.toggle('disabled', !state.canForward);
+    $('reload-icon').innerHTML = state.loading ? ICON.stop : ICON.reload;
+    $('reload').title = state.loading ? '停止載入' : '重新載入 (⌘R)';
+    if (!editing) {
+      $('url').value = displayUrl(state.url || '');
+    }
+    $('site-icon').innerHTML = !state.url ? ICON.search : (state.secure ? ICON.lock : ICON.info);
+    $('zoom').style.display = (state.zoom || 100) === 100 ? 'none' : '';
+    $('zoom').textContent = `${state.zoom}%`;
+    const cap = state.capture || {};
+    $('capture').style.display = (cap.camera || cap.microphone) ? '' : 'none';
+    $('capture').innerHTML = cap.camera ? ICON.camera : ICON.mic;
+    $('capture').title = `正在使用${[cap.camera && '相機', cap.microphone && '麥克風'].filter(Boolean).join('和')}`;
+    const pw = state.passwords || {};
+    $('key').style.display = (pw.available || pw.pending) ? '' : 'none';
+    $('key').classList.toggle('pending', !!pw.pending);
+    $('key').title = pw.pending ? '儲存密碼' : '填入已儲存的密碼';
+    $('star').style.display = state.bookmarkable ? '' : 'none';
+    $('star').classList.toggle('on', !!state.bookmarked);
+    $('star').title = state.bookmarked ? '編輯書籤 (⌘D)' : '將此分頁加入書籤 (⌘D)';
+    $('site-icon').draggable = !!state.bookmarkable;
+    $('site-icon').title = state.bookmarkable ? '拖到書籤列可以加入書籤' : '';
+    const sh = state.shields || {};
+    $('shields').className = 'btn' + (!sh.applicable ? ' na' : (sh.on ? '' : ' off'));
+    $('shields').title = !sh.applicable ? '廣告阻擋' : (sh.on ? '廣告阻擋已開啟' : '廣告阻擋已關閉');
+  }
+
+  // ---------- 書籤列 ----------
+  let bmDrag = null;   // 正在拖的是書籤列上第幾個
+  let bmShown = { key: '', rev: '', bar: [] }; // 畫面上目前這些；位置要配它的版本用
+  function renderBookmarks() {
+    document.body.classList.toggle('no-bar', !state.showBar);
+    const box = $('bookmarks');
+    // 每次分頁變動都會來這裡；內容和寬度沒變就不重畫，拖到一半時重畫會讓拖曳中斷
+    const key = [state.bookmarksRev, state.showBar, box.clientWidth].join();
+    if (key === bmShown.key || bmDrag !== null) return;
+    bmShown = { key, rev: state.bookmarksRev, bar: state.bar };
+    box.innerHTML = '';
+    if (!state.bar.length) {
+      box.innerHTML = '<div id="bm-empty">把常用網站加入書籤列，或 <a id="bm-import">匯入書籤檔</a></div>';
+      $('bm-import').onclick = () => ipc('bookmarkImport');
+      return;
+    }
+    state.bar.forEach((b, i) => {
+      const el = document.createElement('div');
+      el.className = 'bm';
+      el.dataset.idx = i;
+      if (b.type === 'folder') {
+        el.innerHTML = `${ICON.folder}<span>${esc(b.title)}</span>`;
+        el.addEventListener('click', () => {
+          const r = el.getBoundingClientRect();
+          ipc('bookmarkFolder', { path: String(i), x: r.left, y: r.bottom + 2 });
+        });
+      } else {
+        let origin = '';
+        try { origin = new URL(b.url).origin; } catch (_) {}
+        el.title = `${b.title}\n${b.url}`;
+        el.innerHTML = `${origin ? favicon(origin + '/favicon.ico') : ICON.globe}${b.title ? `<span>${esc(b.title)}</span>` : ''}`;
+        el.addEventListener('click', (e) => ipc('openBookmark', { text: b.url, newTab: e.metaKey }));
+        el.addEventListener('auxclick', (e) => { if (e.button === 1) ipc('openBookmark', { text: b.url, newTab: true }); });
+      }
+      el.draggable = true;
+      el.addEventListener('dragstart', (e) => {
+        bmDrag = i;
+        el.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'copyMove';
+        // 拖到網頁或別的 App 時給網址
+        if (/^https?:/i.test(b.url || '')) e.dataTransfer.setData('text/uri-list', b.url);
+        e.dataTransfer.setData('text/plain', b.url || b.title);
+      });
+      el.addEventListener('dragend', () => { bmDrag = null; el.classList.remove('dragging'); bmMark(null); renderBookmarks(); });
+      box.appendChild(el);
+    });
+    const more = document.createElement('div');
+    more.className = 'bm';
+    more.id = 'bm-more';
+    more.title = '其他書籤';
+    more.innerHTML = ICON.more;
+    box.appendChild(more);
+    // 放不下的收進「»」
+    const limit = box.clientWidth - 40;
+    let firstHidden = -1;
+    for (const el of box.querySelectorAll('.bm[data-idx]')) {
+      if (el.offsetLeft + el.offsetWidth > limit) {
+        if (firstHidden < 0) firstHidden = Number(el.dataset.idx);
+        el.classList.add('hidden');
+      }
+    }
+    more.style.display = (firstHidden >= 0 || state.hasOther) ? '' : 'none';
+    more.addEventListener('click', () => {
+      const r = more.getBoundingClientRect();
+      ipc('bookmarkOverflow', { from: firstHidden >= 0 ? firstHidden : state.bar.length, x: r.left, y: r.bottom + 2 });
+    });
+  }
+
+  // 滑鼠在書籤列上的落點：放進某個資料夾，或排在第 index 個前面（x 是標示線的位置）
+  function bmSpot(e) {
+    const items = [...$('bookmarks').querySelectorAll('.bm[data-idx]:not(.hidden)')];
+    let last = { index: 0, x: 8 };
+    for (const el of items) {
+      const i = Number(el.dataset.idx);
+      const r = el.getBoundingClientRect();
+      const at = (e.clientX - r.left) / r.width;
+      if (bmShown.bar[i].type === 'folder' && at > 0.25 && at < 0.75 && i !== bmDrag) return { folder: el };
+      if (at < 0.5) return { index: i, x: r.left - 2 };
+      last = { index: i + 1, x: r.right };
+    }
+    return last;
+  }
+  function bmMark(spot) {
+    const box = $('bookmarks');
+    for (const el of box.querySelectorAll('.into')) el.classList.remove('into');
+    let line = $('bm-drop');
+    if (!spot || spot.folder) { if (line) line.remove(); if (spot) spot.folder.classList.add('into'); return; }
+    if (!line) { line = document.createElement('div'); line.id = 'bm-drop'; box.appendChild(line); }
+    line.style.left = `${spot.x}px`;
+  }
+  // 從別處拖來的連結。拖曳途中只看得到有哪些種類，放開才讀得到內容
+  const hasLink = (e) => dragFrom === null && ['text/uri-list', 'text/plain'].some((t) => [...e.dataTransfer.types].includes(t));
+  const droppedLink = (e) => (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'))
+    .split(/\r?\n/).map((line) => line.trim()).find((line) => /^https?:\/\/\S+$/i.test(line)) || '';
+  $('bookmarks').addEventListener('dragover', (e) => {
+    if (bmDrag === null && !hasLink(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = bmDrag === null ? 'copy' : 'move';
+    bmMark(bmSpot(e));
+  });
+  $('bookmarks').addEventListener('dragleave', (e) => { if (!$('bookmarks').contains(e.relatedTarget)) bmMark(null); });
+  $('bookmarks').addEventListener('drop', (e) => {
+    if (bmDrag === null && !hasLink(e)) return;
+    e.preventDefault();
+    const spot = bmSpot(e);
+    bmMark(null);
+    const to = { rev: bmShown.rev, parent: spot.folder ? `bar/${spot.folder.dataset.idx}` : 'bar', to: spot.folder ? 1e9 : spot.index };
+    if (bmDrag !== null) ipc('bookmarkMove', { ...to, path: `bar/${bmDrag}` });
+    else ipc('bookmarkDrop', { ...to, text: droppedLink(e) });
+  });
+  $('bookmarks').addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const el = e.target.closest('.bm[data-idx]');
+    ipc('bookmarkContext', { rev: bmShown.rev, path: el ? `bar/${el.dataset.idx}` : '', x: e.clientX, y: e.clientY });
+  });
+  // 網址列左邊的圖示可以拖到書籤列（或別的 App）
+  $('site-icon').addEventListener('dragstart', (e) => {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/uri-list', state.url);
+    e.dataTransfer.setData('text/plain', state.url);
+  });
+
+  // ---------- 網址列 ----------
+  const url = $('url');
+  const panel = $('suggest');
+  const placeholder = () => `搜尋 ${state.engine || '網路'} 或輸入網址`;
+  // 建議面板。比對在 Rust 那邊，這裡送出輸入的文字、收到清單再畫出來。
+  const sug = {
+    mode: 'url',     // 'url' 網址列建議；'tabs' 搜尋分頁
+    seq: 0,          // 最近一次查詢的編號，用來丟掉過時的回覆
+    typed: '',       // 使用者自己打的文字（不含補上的部分）
+    rows: [],
+    sel: -1,
+    moved: false,    // 用上下鍵選過
+    complete: null,  // 內嵌自動完成 { text, url }
+    waiting: false,  // 查詢送出了，還沒收到回覆
+    enter: null,     // 回覆到之前就按了 Enter，等回覆到了再開
+    bottom: 0,       // 目前請 Rust 把外框撐到多高
+  };
+
+  const isOpen = () => !panel.hidden;
+  // 第一筆是「直接按 Enter 會去的地方」，和輸入框的內容是同一件事
+  const firstIsTyped = () => ['go', 'search'].includes(sug.rows[0]?.kind);
+
+  function ask(text, inline, sel = null) {
+    sug.typed = text;
+    sug.waiting = true;
+    sug.keep = sel;
+    ipc(sug.mode === 'tabs' ? 'searchTabs' : 'suggest', { id: ++sug.seq, text, inline });
+  }
+
+  function setOverlay(bottom) {
+    if (bottom === sug.bottom) return;
+    sug.bottom = bottom;
+    ipc('overlay', { y: bottom });
+  }
+
+  function closeSuggest() {
+    sug.seq++; // 還在路上的回覆不要再打開面板
+    sug.waiting = false;
+    sug.enter = null;
+    sug.complete = null;
+    sug.rows = [];
+    sug.sel = -1;
+    panel.hidden = true;
+    url.setAttribute('aria-expanded', 'false');
+    url.removeAttribute('aria-activedescendant');
+    setOverlay(0);
+  }
+
+  function leaveTabSearch() {
+    if (sug.mode !== 'tabs') return;
+    sug.mode = 'url';
+    url.placeholder = placeholder();
+  }
+
+  // 標出符合的字詞。標題和網址來自網頁，只能當純文字放進去。
+  function mark(el, text) {
+    const words = sug.typed.toLowerCase().split(/\s+/).map((w) => w.replace(/^https?:\/\//, '').replace(/^www\./, '')).filter(Boolean);
+    const lower = text.toLowerCase();
+    // 轉小寫後長度變了（少數文字會），位置對不上就不標
+    if (!words.length || lower.length !== text.length) { el.textContent = text; return; }
+    const hit = new Array(text.length).fill(false);
+    for (const w of words) {
+      for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + w.length)) hit.fill(true, i, i + w.length);
+    }
+    for (let i = 0, from = 0; i < text.length; i++) {
+      if (i + 1 < text.length && hit[i + 1] === hit[from]) continue;
+      const part = text.slice(from, i + 1);
+      if (hit[from]) el.appendChild(document.createElement('b')).textContent = part;
+      else el.append(part);
+      from = i + 1;
+    }
+  }
+
+  function rowIcon(row) {
+    // 只有開著的分頁顯示網站圖示：其他的要連到那個網站去抓，等於把正在輸入什麼告訴它
+    if (row.kind === 'tab') {
+      const tab = state.tabs.find((t) => t.id === row.id);
+      return tab?.newtab ? ICON.newtab : favicon(tab?.favicon);
+    }
+    return { search: ICON.search, go: ICON.globe, bookmark: ICON.star }[row.kind] || ICON.clock;
+  }
+
+  function renderSuggest() {
+    panel.textContent = '';
+    sug.rows.forEach((row, i) => {
+      const el = document.createElement('div');
+      el.className = 'sg';
+      el.id = `sg-${i}`;
+      el.setAttribute('role', 'option');
+      el.innerHTML = '<div class="icon"></div><div class="text"><span class="title"></span><span class="addr"></span></div>';
+      el.querySelector('.icon').innerHTML = rowIcon(row);
+      if (row.kind === 'search') {
+        el.querySelector('.title').textContent = row.title;
+        el.querySelector('.addr').textContent = '搜尋';
+      } else {
+        mark(el.querySelector('.title'), row.title);
+        mark(el.querySelector('.addr'), row.shown);
+      }
+      const tag = { tab: '切換到此分頁', closed: '重新開啟' }[row.kind];
+      if (tag) {
+        const t = el.appendChild(document.createElement('span'));
+        t.className = 'tag';
+        t.textContent = tag;
+      }
+      if (row.removable) {
+        const x = el.appendChild(document.createElement('div'));
+        x.className = 'forget';
+        x.title = '從歷程記錄移除 (⇧Delete)';
+        x.innerHTML = ICON.close;
+        x.addEventListener('click', (e) => { e.stopPropagation(); forget(i); });
+      }
+      el.addEventListener('click', (e) => openRow(row, e.metaKey));
+      el.addEventListener('auxclick', (e) => { if (e.button === 1) openRow(row, true); });
+      panel.appendChild(el);
+    });
+    if (!sug.rows.length) panel.innerHTML = '<div class="none">找不到符合的分頁</div>';
+    panel.hidden = false;
+    url.setAttribute('aria-expanded', 'true');
+    placePanel();
+    highlight();
+  }
+
+  function placePanel() {
+    if (!isOpen()) return;
+    const box = $('omnibox').getBoundingClientRect();
+    panel.style.left = `${box.left}px`;
+    panel.style.width = `${box.width}px`;
+    // 外框還沒撐高時面板會被壓扁，所以用內容的高度算；最後加上陰影的空間
+    const height = Math.min(panel.scrollHeight + 2, 316);
+    setOverlay(Math.ceil(panel.offsetTop + height + 14));
+  }
+
+  function highlight() {
+    [...panel.querySelectorAll('.sg')].forEach((el, i) => {
+      el.classList.toggle('sel', i === sug.sel);
+      el.setAttribute('aria-selected', i === sug.sel);
+      if (i === sug.sel) el.scrollIntoView({ block: 'nearest' });
+    });
+    if (sug.sel >= 0) url.setAttribute('aria-activedescendant', `sg-${sug.sel}`);
+    else url.removeAttribute('aria-activedescendant');
+  }
+
+  // 補上的部分選取起來，繼續打字就會蓋掉
+  function showCompletion() {
+    const done = sug.complete?.text;
+    url.value = done || sug.typed;
+    url.setSelectionRange(sug.typed.length, url.value.length);
+  }
+
+  function select(i) {
+    sug.sel = i;
+    sug.moved = true;
+    highlight();
+    if (sug.mode === 'tabs') return;
+    const row = sug.rows[i];
+    if (!row || row.kind === 'search') {
+      url.value = sug.typed;
+    } else if (i === 0 && firstIsTyped()) {
+      showCompletion();
+    } else {
+      url.value = row.shown ? row.url : row.title;
+    }
+  }
+
+  function finishEditing() {
+    editing = false;
+    closeSuggest();
+    leaveTabSearch();
+    url.blur();
+  }
+
+  function openRow(row, newTab) {
+    finishEditing();
+    if (row.kind === 'tab') ipc('showTab', { id: row.id });
+    else if (row.kind === 'closed') ipc('reopenTab', { id: row.id });
+    else ipc('navigate', { text: row.url, newTab });
+  }
+
+  function openSelected(newTab) {
+    const row = sug.rows[sug.sel];
+    if (row && !(sug.sel === 0 && firstIsTyped())) return openRow(row, newTab);
+    if (sug.mode === 'tabs') return;
+    const text = sug.complete && url.value === sug.complete.text ? sug.complete.url : url.value;
+    finishEditing();
+    ipc('navigate', { text, newTab });
+  }
+
+  function forget(i) {
+    const row = sug.rows[i];
+    if (!row?.removable) return;
+    ipc('forget', { text: row.url });
+    // 用上下鍵選到它才刪的：接著選同一個位置的下一筆。用滑鼠按 × 的：回到剛打完字的樣子
+    if (sug.moved && i === sug.sel) return ask(sug.typed, false, i);
+    url.value = sug.typed;
+    ask(sug.typed, true);
+  }
+
+  url.addEventListener('focus', () => {
+    $('omnibox').classList.add('focused');
+    // 外框取得焦點時，這個事件可能晚一點再來一次，不能蓋掉已經打好的字
+    if (editing) return;
+    editing = true;
+    if (sug.mode === 'tabs') return;
+    if (state.url) url.value = state.url;
+    setTimeout(() => { if (!isOpen()) url.select(); }, 0);
+  });
+  url.addEventListener('blur', () => {
+    editing = false;
+    $('omnibox').classList.remove('focused');
+    closeSuggest();
+    leaveTabSearch();
+    renderToolbar();
+  });
+  // 輸入法組字中（注音還沒選字）不查也不動輸入框，選完字才查
+  url.addEventListener('input', (e) => { if (!e.isComposing) typedNow(e.inputType === 'insertText'); });
+  url.addEventListener('compositionend', () => typedNow(true));
+  function typedNow(inline) {
+    editing = true;
+    if (sug.mode === 'url' && !url.value.trim()) {
+      sug.typed = url.value;
+      closeSuggest();
+    } else {
+      // 只有在最後面打字才補，刪字、貼上、改中間的字都不補
+      ask(url.value, inline && url.selectionStart === url.value.length);
+    }
+  }
+  url.addEventListener('keydown', (e) => {
+    // 輸入法選字時按的 Enter、上下鍵都是給輸入法的（WebKit 這時回報 keyCode 229）
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const newTab = e.metaKey || e.altKey;
+      if (sug.waiting) {
+        // 打得比回覆快：等清單到了再開，才會用到補完的網址。萬一沒回覆就照輸入的開
+        sug.enter = { newTab };
+        const seq = sug.seq;
+        setTimeout(() => { if (sug.enter && sug.seq === seq) openSelected(newTab); }, 300);
+      } else {
+        openSelected(newTab);
+      }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen()) {
+        ask(url.value, false);
+      } else if (sug.rows.length) {
+        const n = sug.rows.length;
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        select(sug.sel < 0 ? (step > 0 ? 0 : n - 1) : (sug.sel + step + n) % n);
+      }
+    } else if (e.shiftKey && (e.key === 'Delete' || (e.key === 'Backspace' && sug.moved)) && sug.rows[sug.sel]?.removable) {
+      // 筆電鍵盤的 Delete 是 Backspace：打字時也常按，所以要先用上下鍵選過才算
+      e.preventDefault();
+      forget(sug.sel);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (isOpen() && sug.mode === 'url') {
+        // 先收掉建議、留著打的字，再按一次才放棄
+        const typed = sug.typed;
+        closeSuggest();
+        url.value = typed;
+        return;
+      }
+      finishEditing();
+      ipc('focusPage');
+    }
+  });
+  // 按在面板上時焦點要留在輸入框，否則面板會先關掉
+  panel.addEventListener('mousedown', (e) => e.preventDefault());
+  // 面板旁邊看起來是網頁，其實是外框透明的部分：按那裡就收起來，把焦點還給網頁
+  document.addEventListener('mousedown', (e) => {
+    if (!isOpen() || panel.contains(e.target) || $('omnibox').contains(e.target)) return;
+    const outside = e.target === document.body || e.target === document.documentElement;
+    finishEditing();
+    if (outside) ipc('focusPage');
+  });
+
+  // ---------- 按鈕 ----------
+  const popupAt = (el, cmd) => {
+    const r = el.getBoundingClientRect();
+    ipc(cmd, { x: r.left, y: r.bottom + 4 });
+  };
+  $('back').onclick = () => state.canBack && ipc('back');
+  $('forward').onclick = () => state.canForward && ipc('forward');
+  $('reload').onclick = () => ipc(state.loading ? 'stop' : 'reload');
+  $('newtab').onclick = () => ipc('newTab');
+  $('star').onclick = () => popupAt($('star'), 'bookmarkStar');
+  $('zoom').onclick = () => ipc('zoomReset');
+  $('capture').onclick = () => popupAt($('capture'), 'capture');
+  $('key').onclick = () => popupAt($('key'), 'passwords');
+  $('shields').onclick = () => popupAt($('shields'), 'shields');
+  $('downloads').onclick = () => ipc('downloads');
+  $('menu').onclick = () => { const r = $('menu').getBoundingClientRect(); ipc('menu', { x: r.right - 240, y: r.bottom + 4 }); };
+
+  // 分頁列空白處可以拖曳視窗、雙擊放大
+  const dragZones = [$('tabstrip'), document.querySelector('#tabstrip .drag-space')];
+  $('tabstrip').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && (e.target === $('tabstrip') || e.target.classList.contains('drag-space') || e.target === $('tabs') || e.target === $('pinned'))) {
+      if (e.detail === 2) ipc('zoomWindow'); else ipc('drag');
+    }
+  });
+
+  // ---------- 尋找列 ----------
+  const find = $('find-input');
+  const runFind = (back, incremental) => ipc('find', { text: find.value, back, incremental });
+  // 邊打字邊找；輸入法組字中（注音還沒選字）先不找
+  find.addEventListener('input', (e) => { if (!e.isComposing) runFind(false, true); });
+  find.addEventListener('compositionend', () => runFind(false, true));
+  find.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runFind(e.shiftKey, false);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      ipc('findClose');
+    }
+  });
+  $('find-prev').onclick = () => runFind(true, false);
+  $('find-next').onclick = () => runFind(false, false);
+  $('find-close').onclick = () => ipc('findClose');
+  let countTimer;
+  const showCount = (text) => { $('find-status').textContent = text; };
+
+  // ---------- 提示訊息 ----------
+  let toastTimer;
+  function toast({ text, reveal, action }) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.toggle('clickable', !!(reveal || action));
+    el.onclick = reveal ? () => ipc('reveal', { path: reveal })
+      : action ? () => { el.classList.remove('show'); ipc(action); } : null;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), reveal || action ? 6000 : 2800);
+  }
+
+  // 面板開關時外框的高度會變，那不影響分頁列和書籤列
+  let lastWidth = innerWidth;
+  window.addEventListener('resize', () => {
+    if (innerWidth === lastWidth) return;
+    lastWidth = innerWidth;
+    renderTabs();
+    renderBookmarks();
+    placePanel();
+  });
+
+  window.lumen = {
+    update(next) {
+      state = next;
+      document.body.classList.toggle('fullscreen', !!state.fullscreen);
+      renderTabs();
+      renderToolbar();
+      renderBookmarks();
+    },
+    focusOmnibox() {
+      if (sug.mode === 'tabs') url.value = state.url || '';
+      leaveTabSearch();
+      closeSuggest();
+      url.focus();
+      url.select();
+    },
+    // 焦點給網頁了。不能只等 blur：請網址列取得焦點是非同步的，可能比網頁晚才輪到，
+    // 那之後不會再有 blur，網址列會一直以為使用者在打字、不再更新
+    pageFocused() {
+      if (!editing && document.activeElement !== url) return;
+      finishEditing();
+      $('omnibox').classList.remove('focused');
+      renderToolbar();
+    },
+    // seq 對不上表示已經過時（又打了字，或面板關掉了）
+    suggestions({ seq, rows, complete }) {
+      if (seq !== sug.seq || document.activeElement !== url) return;
+      sug.waiting = false;
+      sug.rows = rows;
+      sug.complete = complete;
+      sug.moved = sug.keep !== null;
+      if (sug.mode === 'url' && !rows.length) return closeSuggest();
+      const first = rows.length && (sug.mode === 'tabs' || firstIsTyped()) ? 0 : -1;
+      sug.sel = sug.keep !== null ? Math.min(sug.keep, rows.length - 1) : first;
+      renderSuggest();
+      if (sug.keep !== null) select(sug.sel);
+      else if (complete && url.value === sug.typed) showCompletion();
+      if (sug.enter) openSelected(sug.enter.newTab);
+    },
+    closeSuggest,
+    searchTabs() {
+      sug.mode = 'tabs';
+      url.placeholder = '搜尋分頁';
+      url.focus();
+      url.value = '';
+      $('site-icon').innerHTML = ICON.search;
+      ask('', false);
+    },
+    openFind() {
+      document.body.classList.add('find');
+      find.focus();
+      find.select();
+    },
+    closeFind() {
+      document.body.classList.remove('find');
+      find.blur();
+      find.classList.remove('miss');
+      showCount('');
+    },
+    // count：{ index, total, more }；null 是沒有數字，沒有給是還在數
+    findResult(found, count) {
+      const miss = !found && !!find.value;
+      const pending = found && count === undefined && !find.classList.contains('miss');
+      find.classList.toggle('miss', miss);
+      clearTimeout(countTimer);
+      if (pending) {
+        countTimer = setTimeout(showCount, 200, '');
+        return;
+      }
+      const all = count ? `${count.total}${count.more ? '+' : ''}` : '';
+      showCount(miss ? '找不到' : count && count.index ? `${count.index}/${all}` : all);
+    },
+    // active：進行中的數量；fraction：合計完成比例，大小不明時是 null
+    downloads({ show, active, fraction }) {
+      const el = $('downloads');
+      el.style.display = show ? '' : 'none';
+      el.classList.toggle('busy', active > 0);
+      el.classList.toggle('unknown', active > 0 && fraction === null);
+      // 大小不明時交給 CSS 決定外圈長度
+      $('dl-ring').style.strokeDasharray = fraction === null ? '' : `${fraction * 100} 100`;
+      el.title = active > 0
+        ? `正在下載 ${active} 個檔案${fraction === null ? '' : `（${Math.floor(fraction * 100)}%）`}`
+        : '下載項目 (⌥⌘L)';
+    },
+    toast,
+    // ⌘D：等於按星號（不能加入書籤的頁面沒有星號）
+    star() { if (state.bookmarkable) $('star').click(); },
+    // 回報按鈕位置，讓原生選單彈在它下面
+    anchor(id) {
+      const el = $(id);
+      if (!el || el.style.display === 'none') return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.bottom + 4 };
+    },
+  };
+  ipc('ready');
+})();
+</script>
+</body>
+</html>

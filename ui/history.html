@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>歷程記錄</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #e1e3ea;
+    --hover: rgba(29, 31, 37, 0.05);
+    --field: #ffffff;
+    --accent: #6b5cff;
+    --danger: #d6392c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --card: #23242a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.06);
+      --field: #15161a;
+      --accent: #8a7dff;
+      --danger: #ff6b5e;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 下面有些規則會設 display，要讓 hidden 屬性仍然有效 */
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  .page { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin-right: auto; }
+  #q {
+    width: 280px; height: 34px; padding: 0 12px;
+    border: 1.5px solid var(--divider); border-radius: 9px; outline: 0;
+    background: var(--field); color: var(--text); font: inherit;
+  }
+  #q:focus { border-color: var(--accent); }
+  button {
+    height: 34px; padding: 0 14px; border-radius: 9px; border: 1.5px solid var(--divider);
+    background: var(--card); color: var(--text); font: inherit; cursor: pointer;
+  }
+  button:hover { background: var(--hover); }
+  button.danger { color: var(--danger); }
+  button.primary-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  #summary { color: var(--text-3); font-size: 12.5px; margin-bottom: 8px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 22px 0 8px 4px; }
+  .day { background: var(--card); border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px 0 14px; }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row:hover, .row.picked { background: var(--hover); }
+  input[type=checkbox], input[type=radio] { width: 14px; height: 14px; flex: none; accent-color: var(--accent); color-scheme: light dark; }
+  .time { width: 42px; flex: none; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .tile {
+    width: 20px; height: 20px; flex: none; border-radius: 5px;
+    display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600;
+  }
+  .row a {
+    flex: 0 1 auto; min-width: 0; color: var(--text); text-decoration: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row a:hover { text-decoration: underline; }
+  .host { flex: 1 1 0; min-width: 60px; color: var(--text-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool {
+    width: 26px; height: 26px; flex: none; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--text-3); font-size: 16px; line-height: 1; opacity: 0;
+  }
+  .row .tool + .tool { margin-left: -10px; }
+  .row:hover .tool, .tool:focus-visible, .tool[aria-expanded=true] { opacity: 1; }
+  .tool:hover { background: var(--hover); color: var(--text); }
+  .del:hover { color: var(--danger); }
+  #empty { color: var(--text-3); text-align: center; padding: 72px 0; }
+  #end { height: 1px; }
+  #picked {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; white-space: nowrap;
+    background: var(--card); border: 1px solid var(--divider); border-radius: 13px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  }
+  #picked span { margin-right: 12px; }
+  #popup {
+    position: absolute; z-index: 1; min-width: 200px; max-width: 340px; padding: 5px;
+    background: var(--card); border: 1px solid var(--divider); border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  }
+  #popup button {
+    display: block; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
+    background: transparent; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #popup button:hover, #popup button:focus-visible { background: var(--hover); outline: 0; }
+  dialog {
+    margin: auto; padding: 22px; width: 360px; border: 1px solid var(--divider); border-radius: 14px;
+    background: var(--card); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+  dialog h3 { font-size: 16px; margin-bottom: 8px; }
+  dialog p { color: var(--text-2); margin-bottom: 18px; }
+  dialog label { display: flex; align-items: center; gap: 9px; height: 30px; }
+  #ranges { margin-bottom: 12px; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>歷程記錄</h1>
+    <input id="q" type="search" placeholder="搜尋標題或網址" autocomplete="off" spellcheck="false" autofocus>
+    <button id="clear" class="danger">清除…</button>
+  </header>
+  <div id="summary" role="status"></div>
+  <div id="list"></div>
+  <div id="empty" hidden></div>
+  <div id="end"></div>
+</div>
+
+<div id="picked" hidden>
+  <span></span>
+  <button id="unpick">取消選取</button>
+  <button id="remove-picked" class="primary-danger">移除</button>
+</div>
+<div id="popup" role="menu" hidden></div>
+
+<dialog id="confirm">
+  <h3></h3>
+  <div id="ranges" hidden>
+    <label><input type="radio" name="range" value="hour">過去一小時</label>
+    <label><input type="radio" name="range" value="today">今天</label>
+    <label><input type="radio" name="range" value="week">過去 7 天</label>
+    <label><input type="radio" name="range" value="all">全部</label>
+  </div>
+  <p></p>
+  <div class="actions">
+    <button id="cancel">取消</button>
+    <button id="ok" class="primary-danger"></button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const PAGE = 200;
+  let items = []; // 已經載入的，新的在前
+  let total = 0;
+  let more = false;
+  let loading = false;
+  let latest = 0;
+  const rows = new Map(); // 編號 → 那一列
+  const picked = new Set();
+
+  // 和 Rust 的通道：送出請求，等同一個編號的回覆（見 src/internal.rs）
+  let seq = 0;
+  const waiting = new Map();
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.lumen !== 'reply') return;
+    const done = waiting.get(d.id);
+    if (!done) return;
+    waiting.delete(d.id);
+    let value = null;
+    try { value = JSON.parse(d.body); } catch (_) {}
+    done(value);
+  });
+  const call = (body) => new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  function dayLabel(d) {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const full = d.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    if (dayKey(d) === dayKey(today)) return `今天 · ${full}`;
+    if (dayKey(d) === dayKey(yesterday)) return `昨天 · ${full}`;
+    return full;
+  }
+  const TILE_COLORS = ['#6b5cff', '#c2571a', '#1f9d6b', '#2a8be0', '#c0518f', '#b7791f'];
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+  }
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // 標題和網址都是外來資料，一律用 textContent，不組 HTML
+  function row(item) {
+    const host = hostOf(item.url);
+    const when = new Date(item.at * 1000);
+    const node = el('div', 'row');
+    const check = el('input');
+    check.type = 'checkbox';
+    check.setAttribute('aria-label', `選取「${item.title || item.url}」`);
+    check.addEventListener('click', (e) => pick(item.id, check.checked, e.shiftKey));
+    node.append(check, el('span', 'time', `${pad(when.getHours())}:${pad(when.getMinutes())}`));
+    const tile = el('span', 'tile', (host[0] || '?').toUpperCase());
+    let sum = 0;
+    for (const c of host) sum += c.charCodeAt(0);
+    tile.style.background = TILE_COLORS[sum % TILE_COLORS.length];
+    node.append(tile);
+    const link = el('a', '', item.title || item.url);
+    if (/^https?:\/\//i.test(item.url)) link.href = item.url;
+    link.title = item.url;
+    node.append(link, el('span', 'host', host));
+    const menu = el('button', 'tool menu', '⋯');
+    menu.title = '更多';
+    menu.setAttribute('aria-haspopup', 'menu');
+    menu.addEventListener('click', () => openMenu(menu, item, host));
+    const del = el('button', 'tool del', '×');
+    del.title = '移除這一筆';
+    del.addEventListener('click', () => remove([item.id]));
+    node.append(menu, del);
+    rows.set(item.id, node);
+    return node;
+  }
+
+  // ---------- 清單 ----------
+  function append(list) {
+    for (const item of list) {
+      const when = new Date(item.at * 1000);
+      let group = $('list').lastElementChild;
+      if (!group || group.dataset.day !== dayKey(when)) {
+        group = el('div', 'day');
+        group.dataset.day = dayKey(when);
+        $('list').append(el('h2', '', dayLabel(when)), group);
+      }
+      group.append(row(item));
+    }
+  }
+
+  function render(data) {
+    const query = $('q').value.trim();
+    items = data ? data.items : [];
+    total = data ? data.total : 0;
+    more = !!data && data.more;
+    $('list').textContent = '';
+    rows.clear();
+    append(items);
+    for (const id of picked) if (!rows.has(id)) picked.delete(id);
+    $('empty').textContent = !data ? '讀不到歷程記錄' : query ? `找不到符合「${query}」的紀錄` : '還沒有歷程記錄';
+    update();
+  }
+
+  function update() {
+    const query = $('q').value.trim();
+    $('summary').textContent = total ? `${query ? '找到' : '共'} ${total.toLocaleString()} 筆` : '';
+    $('empty').hidden = total > 0;
+    $('clear').hidden = !query && total === 0;
+    for (const [id, node] of rows) {
+      node.classList.toggle('picked', picked.has(id));
+      node.firstChild.checked = picked.has(id);
+    }
+    $('picked').hidden = picked.size === 0;
+    $('picked').firstElementChild.textContent = `已選取 ${picked.size} 筆`;
+    watch();
+  }
+
+  /** 從頭載入（搜尋字詞改了、切回這個分頁）。已經捲下去看的部分照樣留著。 */
+  async function load(keep) {
+    const ticket = ++latest;
+    const limit = keep ? Math.min(Math.max(PAGE, items.length), 2000) : PAGE;
+    const data = await call({ cmd: 'list', query: $('q').value.trim(), limit });
+    if (ticket !== latest) return; // 有更新的查詢在路上，丟掉這次的結果
+    loading = false;
+    if (keep && data && data.total === total && JSON.stringify(data.items) === JSON.stringify(items)) return;
+    closeMenu();
+    render(data);
+  }
+
+  /** 捲到底了，接著載入比最後一筆更舊的。 */
+  async function loadMore() {
+    if (loading || !more || !items.length) return;
+    loading = true;
+    const ticket = latest;
+    const last = items[items.length - 1];
+    const data = await call({ cmd: 'list', query: $('q').value.trim(), limit: PAGE, before: { at: last.at, id: last.id } });
+    if (ticket !== latest) return;
+    loading = false;
+    if (!data) return;
+    more = data.more;
+    total = data.total;
+    items.push(...data.items);
+    append(data.items);
+    update();
+  }
+
+  // 離底部還有一段就先載入。載入後底部可能還在畫面裡，位置沒變就不會再通知，所以重新觀察一次
+  const bottom = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) loadMore(); }, { rootMargin: '800px' });
+  function watch() {
+    bottom.disconnect();
+    if (more) bottom.observe($('end'));
+  }
+
+  // ---------- 選取 ----------
+  let anchor = null;
+  function pick(id, on, range) {
+    const at = items.findIndex((x) => x.id === id);
+    const from = range ? items.findIndex((x) => x.id === anchor) : -1;
+    const [a, b] = from < 0 ? [at, at] : [Math.min(at, from), Math.max(at, from)];
+    for (const item of items.slice(a, b + 1)) {
+      if (on) picked.add(item.id); else picked.delete(item.id);
+    }
+    anchor = id;
+    update();
+  }
+
+  // ---------- 移除 ----------
+  function report(result) {
+    if (result && !result.saved) $('summary').textContent = '寫不進磁碟，重新開啟 Lumen 後可能又會出現';
+  }
+
+  /** 移除指定的幾筆。只拿掉那幾列，捲動位置不會跑掉。 */
+  async function remove(ids) {
+    const result = await call({ cmd: 'remove', ids });
+    if (!result) return;
+    const gone = new Set(ids);
+    for (const id of ids) {
+      picked.delete(id);
+      const node = rows.get(id);
+      if (!node) continue;
+      rows.delete(id);
+      const group = node.parentElement;
+      node.remove();
+      if (!group.childElementCount) {
+        group.previousElementSibling.remove();
+        group.remove();
+      }
+    }
+    items = items.filter((x) => !gone.has(x.id));
+    total -= result.removed;
+    update();
+    report(result);
+  }
+
+  async function removeAll(body) {
+    const result = await call(body);
+    picked.clear();
+    await load(true);
+    report(result);
+  }
+
+  // ---------- 每一列的選單 ----------
+  let menuButton = null;
+  function closeMenu() {
+    if (menuButton) menuButton.removeAttribute('aria-expanded');
+    menuButton = null;
+    $('popup').hidden = true;
+  }
+  function openMenu(button, item, host) {
+    const reopen = menuButton !== button;
+    closeMenu();
+    if (!reopen) return;
+    const popup = $('popup');
+    popup.textContent = '';
+    const add = (text, action, cls) => {
+      const b = el('button', cls, text);
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { closeMenu(); action(); });
+      popup.append(b);
+    };
+    if (host) {
+      add(`只顯示 ${host}`, () => { $('q').value = host; load(); scrollTo(0, 0); });
+      add(`移除 ${host} 的全部紀錄…`, () => removeSite(item), 'danger');
+    } else {
+      add('移除這一筆', () => remove([item.id]), 'danger');
+    }
+    menuButton = button;
+    button.setAttribute('aria-expanded', 'true');
+    popup.hidden = false;
+    const r = button.getBoundingClientRect();
+    popup.style.left = `${Math.max(8, r.right - popup.offsetWidth) + scrollX}px`;
+    // 下面放不下就往上開
+    const below = r.bottom + 4 + popup.offsetHeight <= innerHeight;
+    popup.style.top = `${(below ? r.bottom + 4 : r.top - 4 - popup.offsetHeight) + scrollY}px`;
+    popup.firstElementChild.focus();
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('#popup, .menu')) closeMenu();
+  });
+
+  // ---------- 確認 ----------
+  let confirmed = null;
+  function ask(title, text, button, action) {
+    const box = $('confirm');
+    box.querySelector('h3').textContent = title;
+    box.querySelector('p').textContent = text;
+    $('ok').textContent = button;
+    $('ranges').hidden = true;
+    confirmed = action;
+    box.showModal();
+  }
+  $('cancel').addEventListener('click', () => $('confirm').close());
+  $('ok').addEventListener('click', () => { $('confirm').close(); confirmed(); });
+
+  async function removeSite(item) {
+    const info = await call({ cmd: 'site', id: item.id });
+    if (!info) return;
+    ask(`移除 ${info.site} 的全部紀錄？`, `會移除 ${info.count.toLocaleString()} 筆紀錄，不論是哪一天的。這個動作無法復原。`, '移除',
+      () => removeAll({ cmd: 'removeSite', id: item.id }));
+  }
+
+  /** 從什麼時候開始清除（Unix 秒）。 */
+  function since(range) {
+    const now = new Date();
+    switch (range) {
+      case 'hour': return Math.floor(now / 1000) - 3600;
+      case 'today': return new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+      case 'week': return Math.floor(now / 1000) - 7 * 86400;
+    }
+  }
+  $('clear').addEventListener('click', () => {
+    ask('清除歷程記錄', '網址列的建議和新分頁的常用網站會跟著更新，「重新開啟已關閉的分頁」也會清空。這個動作無法復原。', '清除', () => {
+      const range = document.querySelector('input[name=range]:checked').value;
+      if (range === 'all') $('q').value = '';
+      removeAll(range === 'all' ? { cmd: 'clear', all: true } : { cmd: 'clear', since: since(range) });
+    });
+    $('ranges').hidden = false;
+    document.querySelector('input[name=range]').checked = true;
+  });
+
+  $('unpick').addEventListener('click', () => { picked.clear(); update(); });
+  $('remove-picked').addEventListener('click', () => {
+    const ids = [...picked];
+    if (ids.length === 1) return remove(ids);
+    ask(`移除選取的 ${ids.length} 筆紀錄？`, '這個動作無法復原。', '移除', () => remove(ids));
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('confirm').open) return;
+    if (menuButton) {
+      menuButton.focus();
+      closeMenu();
+    } else if (picked.size) {
+      picked.clear();
+      update();
+    }
+  });
+
+  let typing;
+  $('q').addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(load, 120);
+  });
+  // 切回這個分頁時更新（期間可能在別的分頁逛了新網頁）
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
+  load();
+})();
+</script>
+</body>
+</html>

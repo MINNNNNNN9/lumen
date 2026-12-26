@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>設定</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #757a8f;
+    --divider: #e1e3ea;
+    --hover: rgba(29, 31, 37, 0.05);
+    --field: #ffffff;
+    --accent: #6b5cff;
+    --accent-soft: rgba(107, 92, 255, 0.12);
+    --off: #c4c7d2;
+    --danger: #d6392c;
+    --warn-bg: #fff5e5;
+    --warn-line: #f0d9ae;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --card: #23242a;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #8d91a3;
+      --divider: #34363e;
+      --hover: rgba(255, 255, 255, 0.06);
+      --field: #15161a;
+      --accent: #8a7dff;
+      --accent-soft: rgba(138, 125, 255, 0.18);
+      --off: #4a4d59;
+      --danger: #ff6b5e;
+      --warn-bg: #2c261a;
+      --warn-line: #57492c;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 下面有些規則會設 display，要讓 hidden 屬性仍然有效 */
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  .page { display: flex; gap: 32px; max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  /* ---------- 左側分類 ---------- */
+  aside { width: 168px; flex: none; }
+  aside .inner { position: sticky; top: 32px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 16px 10px; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  nav button {
+    height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--text-2); font: inherit; text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  nav button:hover { background: var(--hover); }
+  nav button[aria-current] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+
+  /* ---------- 右側內容 ---------- */
+  main { flex: 1; min-width: 0; }
+  h2 { font-size: 18px; font-weight: 600; margin: 3px 0 14px; }
+  h3 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 24px 0 8px 4px; }
+  h3 + .note { margin-top: -4px; }
+  .note { color: var(--text-3); font-size: 12.5px; margin: 0 4px 10px; }
+  .card { background: var(--card); border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; }
+  .card + .card { margin-top: 14px; }
+  .row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 48px; padding: 10px 14px; }
+  .row + .row, .row + .list, .list + .row, div + .row { border-top: 1px solid var(--divider); }
+  .what { flex: 1 1 240px; min-width: 0; }
+  .what label, .what .label { display: block; overflow-wrap: anywhere; }
+  .what p { color: var(--text-3); font-size: 12.5px; }
+  .control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .error, .done { flex-basis: 100%; font-size: 12.5px; }
+  .error, .what p.bad { color: var(--danger); }
+  .done { color: var(--text-2); }
+
+  input[type="text"], input[type="search"], select {
+    height: 32px; padding: 0 10px; max-width: 100%;
+    border: 1.5px solid var(--divider); border-radius: 8px; outline: 0;
+    background: var(--field); color: var(--text); font: inherit;
+  }
+  input[type="text"], input[type="search"] { width: 280px; }
+  input[type="text"]::placeholder, input[type="search"]::placeholder { color: var(--text-3); }
+  input[type="text"]:focus, input[type="search"]:focus, select:focus { border-color: var(--accent); }
+  .main-button, .list button, dialog button {
+    height: 32px; padding: 0 14px; border-radius: 8px; border: 1.5px solid var(--divider);
+    background: var(--card); color: var(--text); font: inherit; white-space: nowrap; cursor: pointer;
+  }
+  .main-button:hover:enabled, dialog button:hover { background: var(--hover); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.danger { color: var(--danger); }
+  dialog button.primary-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button:focus-visible, input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  input[type="radio"], input[type="checkbox"]:not(.switch) { width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+
+  /* 開關。原生的核取方塊去掉外觀自己畫，鍵盤操作和無障礙照舊 */
+  .switch {
+    -webkit-appearance: none; appearance: none; position: relative; flex: none;
+    width: 38px; height: 22px; border-radius: 11px; background: var(--off); cursor: pointer; transition: background 0.15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s;
+  }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(16px); }
+  .switch:disabled { opacity: 0.5; cursor: default; }
+
+  kbd {
+    display: inline-block; min-width: 24px; padding: 1px 6px; border: 1px solid var(--divider); border-radius: 5px;
+    background: var(--bg); color: var(--text-2); font: 12px ui-monospace, Menlo, monospace; text-align: center;
+  }
+  .warn {
+    margin-top: 14px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 12px;
+    background: var(--warn-bg); font-size: 13px;
+  }
+  .warn ul { margin: 6px 0 0 18px; color: var(--text-2); }
+
+  /* ---------- 網站清單 ---------- */
+  .list { max-height: 296px; overflow-y: auto; }
+  .site { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 4px 8px 4px 14px; }
+  .site + .site { border-top: 1px solid var(--divider); }
+  form .what input { width: 100% !important; }
+  .site .name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .kinds { color: var(--text-3); font-size: 12.5px; text-align: right; }
+  .site .kinds { flex: 1; min-width: 60px; }
+  .site .kinds:empty { min-width: 0; }
+  .list .site button {
+    width: 26px; height: 26px; flex: none; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--text-3); font-size: 16px; line-height: 1;
+  }
+  .list .site button:hover { background: var(--hover); color: var(--danger); }
+  .empty { padding: 12px 14px; color: var(--text-3); }
+
+  dialog {
+    margin: auto; padding: 22px; width: 380px; max-width: calc(100vw - 32px);
+    border: 1px solid var(--divider); border-radius: 14px; background: var(--card); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+  dialog strong { display: block; font-size: 16px; margin-bottom: 8px; }
+  dialog p { color: var(--text-2); margin-bottom: 18px; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* 視窗窄時分類移到上面，可以左右捲 */
+  @media (max-width: 700px) {
+    .page { display: block; padding: 20px 16px 48px; }
+    aside { width: auto; margin-bottom: 18px; }
+    aside .inner { position: static; }
+    h1 { margin: 0 0 10px; }
+    nav { flex-direction: row; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; }
+    nav button { flex: none; }
+    input[type="text"], input[type="search"] { width: 240px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <aside><div class="inner">
+    <h1>設定</h1>
+    <nav id="nav"></nav>
+  </div></aside>
+
+  <!-- 有 data-set 的欄位會自動顯示目前的值，改了就送出（data-from 是值放在哪裡，沒寫就是同名）；
+       data-if 是「某個設定等於某個值時才顯示」 -->
+  <main id="main">
+    <section data-title="一般" id="general">
+      <div class="card">
+        <div class="row">
+          <div class="what"><span class="label">預設瀏覽器</span><p id="default-status"></p></div>
+          <div class="control"><button class="main-button" id="make-default">設為預設</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="startup">啟動時</label></div>
+          <div class="control">
+            <select id="startup" data-set="startup">
+              <option value="restore">還原上次的分頁</option>
+              <option value="newtab">開新分頁</option>
+              <option value="url">開指定網址</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" data-if="startup=url">
+          <div class="what"><label for="startup-url">啟動時開的網址</label><p>還沒填的時候開新分頁</p></div>
+          <div class="control"><input type="text" id="startup-url" data-set="startupUrl" placeholder="https://example.com" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="row">
+          <div class="what"><label for="home-url">首頁</label><p>按 ⇧⌘H 開啟，留白就是新分頁</p></div>
+          <div class="control"><input type="text" id="home-url" data-set="homeUrl" placeholder="新分頁" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="appearance">外觀</label><p>支援深色模式的網站也會跟著變</p></div>
+          <div class="control">
+            <select id="appearance" data-set="appearance">
+              <option value="system">跟隨系統</option>
+              <option value="light">淺色</option>
+              <option value="dark">深色</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="what"><label for="bookmarks-bar">顯示書籤列</label><p>也可以按 ⇧⌘B 切換</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="bookmarks-bar" data-set="bookmarksBar"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-title="搜尋引擎" id="search">
+      <p class="note">在網址列先打關鍵字、空一格再打字，可以直接指定搜尋引擎。例如 <kbd>g</kbd> 貓，會用 Google 搜尋「貓」。</p>
+      <div class="card" id="engines"></div>
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="custom-search">自訂搜尋引擎的網址</label><p>用 %s 代表搜尋字詞，例如 https://zh.wikipedia.org/wiki/%s</p></div>
+          <div class="control"><input type="text" id="custom-search" data-set="customSearch" placeholder="https://…%s" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-title="下載" id="downloads">
+      <div class="card">
+        <div class="row">
+          <div class="what"><span class="label">下載位置</span><p id="folder"></p><p class="bad" id="folder-missing" hidden>找不到這個資料夾，目前會存到系統的下載資料夾</p></div>
+          <div class="control">
+            <button class="main-button" id="folder-reset">恢復預設</button>
+            <button class="main-button" id="folder-choose">更改…</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="what"><label for="ask-download">每次都詢問儲存位置</label><p>下載開始前先選檔名和資料夾</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="ask-download" data-set="askDownload" data-from="downloads.ask"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-title="隱私與安全" id="privacy">
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="offer-save">提示儲存密碼</label><p>登入網站後，問要不要把密碼存進 macOS 鑰匙圈</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="offer-save" data-set="offerSave" data-from="passwords.offerSave"></div>
+        </div>
+      </div>
+      <h3>永不儲存密碼的網站</h3>
+      <div class="card"><div class="list" id="never-save"></div></div>
+
+      <h3>可以使用相機和麥克風的網站</h3>
+      <div class="card"><div class="list" id="media-sites"></div></div>
+
+      <h3>清除瀏覽資料</h3>
+      <div class="card" id="clear-card">
+        <div class="row">
+          <div class="what"><label for="clear-range">時間範圍</label></div>
+          <div class="control">
+            <select id="clear-range">
+              <option value="hour">最近一小時</option>
+              <option value="day">最近一天</option>
+              <option value="week">最近一週</option>
+              <option value="all">全部時間</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="clear-history" value="history" checked>
+          <div class="what"><label for="clear-history">歷程記錄</label><p>網址列的自動完成和新分頁的常用網站也會跟著清掉</p></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="clear-site" value="site">
+          <div class="what"><label for="clear-site">cookie 與網站資料</label><p>會登出大部分的網站</p></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="clear-cache" value="cache" checked>
+          <div class="what"><label for="clear-cache">快取</label><p>網站的圖片和檔案，下次造訪時會重新下載</p></div>
+        </div>
+        <div class="row">
+          <input type="checkbox" id="clear-downloads" value="downloads">
+          <div class="what"><label for="clear-downloads">下載紀錄</label><p>只清紀錄，不會刪除檔案</p></div>
+        </div>
+        <div class="row">
+          <div class="what"><p id="clear-result" role="status">已儲存的密碼和書籤不會被清除</p></div>
+          <div class="control"><button class="main-button danger" id="clear">清除…</button></div>
+        </div>
+      </div>
+
+      <h3>網站資料</h3>
+      <p class="note">這些網站在這台電腦上存了資料。移除後會登出那個網站，它的設定也會重來。</p>
+      <div class="card">
+        <div class="row">
+          <div class="what"><span id="site-count"></span></div>
+          <div class="control"><input type="search" id="site-filter" placeholder="搜尋網站" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="list" id="site-data"></div>
+      </div>
+    </section>
+
+    <section data-title="廣告阻擋" id="shields">
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="shields-on">廣告阻擋</label><p>擋下廣告與追蹤器。關掉後對所有網站都沒有作用。</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="shields-on" data-set="shields" data-from="shields.on"></div>
+        </div>
+      </div>
+      <h3>關閉廣告阻擋的網站</h3>
+      <p class="note">子網域要分開加。已經開著的頁面要重新載入才會套用。</p>
+      <div class="card">
+        <div class="list" id="off-sites"></div>
+        <form class="row" id="off-form">
+          <div class="what"><input type="text" id="off-input" aria-label="網站" placeholder="example.com" autocomplete="off" spellcheck="false"></div>
+          <div class="control"><button class="main-button">新增</button></div>
+        </form>
+      </div>
+      <h3>過濾清單</h3>
+      <p class="note">清單越多擋得越多，也越容易誤擋。網站怪怪的時候，可以先把那個網站加到上面試試。</p>
+      <div class="card">
+        <div id="filter-lists"></div>
+        <div class="row">
+          <div class="what"><span class="label" id="filters-status" role="status"></span><p id="filters-updated"></p></div>
+          <div class="control"><button class="main-button" id="filters-update">立即更新</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-title="效能" id="performance">
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="memory-saver">記憶體節省</label><p>釋放久未使用的分頁，切回去時會重新載入，還沒送出的表單內容會消失。正在播放影音的分頁不受影響。</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="memory-saver" data-set="memorySaver"></div>
+        </div>
+        <div class="row" data-if="memorySaver=true">
+          <div class="what"><label for="memory-minutes">多久沒用就釋放</label></div>
+          <div class="control"><select id="memory-minutes" data-set="memorySaverMinutes"></select></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-title="AI agent" id="agent">
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="agent-bridge">允許 AI agent 讀取網頁</label><p>讓這台電腦上支援 MCP 的 agent（例如 Claude Code）連到 Lumen</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="agent-bridge" data-set="agentBridge"></div>
+        </div>
+      </div>
+      <div class="warn">
+        開啟之前請先了解：
+        <ul>
+          <li>agent 可以列出所有分頁、讀分頁裡的文字、開新分頁，包含你已經登入的網站，例如信箱和網路銀行。</li>
+          <li>網頁上的文字可能是寫來騙 agent 的，會讓它做出你沒有要求的事。</li>
+          <li>agent 不能點擊、輸入文字、執行程式碼，也讀不到輸入框裡的內容和已儲存的密碼。</li>
+          <li>只開放給這台電腦上的程式，不開網路連接埠。不用的時候請關掉。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm">
+  <strong>清除瀏覽資料？</strong>
+  <p id="confirm-text"></p>
+  <div class="actions">
+    <button id="confirm-cancel">取消</button>
+    <button id="confirm-clear" class="primary-danger">清除</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // 和 Rust 的通道：送出請求，等同一個編號的回覆（見 src/internal.rs）
+  let seq = 0;
+  const waiting = new Map();
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.lumen !== 'reply') return;
+    const done = waiting.get(d.id);
+    if (!done) return;
+    waiting.delete(d.id);
+    let value = null;
+    try { value = JSON.parse(d.body); } catch (_) {}
+    done(value || { error: '讀不到設定' });
+  });
+  const call = (body) => new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+
+  let state = null;
+  const renderers = [];
+
+  // 送出請求，照回覆重畫；`from` 是觸發的欄位，錯誤訊息顯示在它那一列。
+  async function send(body, from) {
+    const reply = await call(body);
+    const row = from && from.closest('.row');
+    if (row) {
+      row.querySelectorAll('.error').forEach((n) => n.remove());
+      if (reply.error) row.append(el('div', 'error', reply.error));
+    }
+    if (reply.state) { state = reply.state; render(reply.error ? from : null); }
+    return reply;
+  }
+  const refresh = () => send({ cmd: 'state' });
+
+  // ---------- 左側分類 ----------
+  const sections = [...document.querySelectorAll('main > section')];
+  function show(id) {
+    const target = sections.find((s) => s.id === id) || sections[0];
+    for (const s of sections) s.hidden = s !== target;
+    for (const b of $('nav').children) {
+      if (b.dataset.id === target.id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+    try { sessionStorage.setItem('section', target.id); } catch (_) {}
+    window.dispatchEvent(new CustomEvent('section', { detail: target.id }));
+  }
+  for (const s of sections) {
+    s.prepend(el('h2', '', s.dataset.title));
+    const b = el('button', '', s.dataset.title);
+    b.dataset.id = s.id;
+    b.addEventListener('click', () => { show(s.id); window.scrollTo(0, 0); });
+    $('nav').append(b);
+  }
+
+  // ---------- 自動綁定的欄位 ----------
+  const fields = [...document.querySelectorAll('[data-set]')];
+  const pick = (s, path) => path.split('.').reduce((o, key) => o[key], s);
+  for (const f of fields) {
+    const value = () => (f.type === 'checkbox' ? f.checked : f.dataset.set === 'memorySaverMinutes' ? Number(f.value) : f.value);
+    if (f.id !== 'custom-search') f.addEventListener('change', () => send({ cmd: 'set', key: f.dataset.set, value: value() }, f));
+    // 輸入法選字時按的 Enter 不算（WebKit 這時回報 keyCode 229）
+    if (f.type === 'text') f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) f.blur(); });
+  }
+  // `rejected`：這個欄位的值剛被拒絕，留著讓使用者改，不要換回舊的值
+  renderers.push((s, rejected) => {
+    for (const f of fields) {
+      const value = pick(s, f.dataset.from || f.dataset.set);
+      if (f.type === 'checkbox') f.checked = !!value;
+      else if (f !== rejected && f !== document.activeElement) f.value = value;
+      else if (f.tagName === 'SELECT') f.value = value;
+    }
+    for (const node of document.querySelectorAll('[data-if]')) {
+      const [key, value] = node.dataset.if.split('=');
+      node.hidden = String(pick(s, key)) !== value;
+    }
+  });
+
+  // ---------- 一般 ----------
+  $('make-default').addEventListener('click', () => send({ cmd: 'defaultBrowser' }, $('make-default')));
+  renderers.push((s) => {
+    const d = s.defaultBrowser;
+    $('default-status').textContent = d.current ? 'Lumen 是目前的預設瀏覽器'
+      : d.bundled ? '目前是別的瀏覽器。按「設為預設」後，macOS 會再問一次。'
+      : '現在不是從 Lumen.app 執行，要先用 scripts/bundle.sh --install 打包安裝才能設定。';
+    $('make-default').hidden = d.current || !d.bundled;
+  });
+
+  // ---------- 搜尋引擎 ----------
+  // 選了自訂但還沒填網址：先記著，填好再切換過去
+  let wantCustom = false;
+  renderers.push((s) => {
+    const box = $('engines');
+    box.textContent = '';
+    const chosen = wantCustom ? 'custom' : s.searchEngine;
+    for (const e of [...s.engines, { id: 'custom', name: '自訂', keyword: s.customKeyword }]) {
+      const row = el('div', 'row');
+      const radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'engine';
+      radio.id = `engine-${e.id}`;
+      radio.checked = e.id === chosen;
+      radio.addEventListener('change', () => {
+        wantCustom = e.id === 'custom' && !s.customSearch;
+        if (wantCustom) { render(); $('custom-search').focus(); }
+        else send({ cmd: 'set', key: 'searchEngine', value: e.id }, box);
+      });
+      const what = el('div', 'what');
+      const label = el('label', '', e.name);
+      label.htmlFor = radio.id;
+      what.append(label);
+      if (e.id === 'custom' && !s.customSearch) what.append(el('p', '', '在下面填好網址後就會開始使用'));
+      row.append(radio, what, el('kbd', '', e.keyword));
+      box.append(row);
+    }
+  });
+  $('custom-search').addEventListener('change', async (e) => {
+    const reply = await send({ cmd: 'set', key: 'customSearch', value: e.target.value }, e.target);
+    if (reply.error || !wantCustom || !state.customSearch) return;
+    wantCustom = false;
+    send({ cmd: 'set', key: 'searchEngine', value: 'custom' });
+  });
+
+  // ---------- 下載 ----------
+  $('folder-choose').addEventListener('click', () => send({ cmd: 'chooseFolder' }, $('folder-choose')));
+  $('folder-reset').addEventListener('click', () => send({ cmd: 'resetFolder' }, $('folder-reset')));
+  renderers.push((s) => {
+    $('folder').textContent = s.downloads.folder;
+    $('folder-missing').hidden = !s.downloads.missing;
+    $('folder-reset').hidden = !s.downloads.custom;
+  });
+
+  // ---------- 效能 ----------
+  const minutes = (m) => (m % 60 ? `${m} 分鐘` : `${m / 60} 小時`);
+  renderers.unshift((s) => {
+    const box = $('memory-minutes');
+    // 設定檔裡可能是清單以外的數字，照樣顯示出來
+    const all = [...new Set([...s.memorySaverChoices, s.memorySaverMinutes])].sort((a, b) => a - b);
+    if (box.children.length === all.length) return;
+    box.textContent = '';
+    for (const m of all) { const o = el('option', '', minutes(m)); o.value = m; box.append(o); }
+  });
+
+  // ---------- 網站清單 ----------
+  // 網站名稱是外來資料，一律用 textContent，不組 HTML
+  function siteList(box, sites, empty, onRemove) {
+    box.textContent = '';
+    if (!sites.length) { box.append(el('div', 'empty', empty)); return; }
+    for (const s of sites) {
+      const node = el('div', 'site');
+      const remove = el('button', '', '×');
+      remove.title = `移除 ${s.name}`;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', () => { remove.disabled = true; onRemove(s.name, s); });
+      node.append(el('span', 'name', s.name), el('span', 'kinds', (s.kinds || []).join('、')), remove);
+      box.append(node);
+    }
+  }
+  const named = (names) => names.map((name) => ({ name }));
+  renderers.push((s) => {
+    siteList($('never-save'), named(s.passwords.never), '沒有。在儲存密碼的選單選「永不為此網站儲存」就會加到這裡。',
+      (site) => send({ cmd: 'removeNeverSave', site }));
+    siteList($('media-sites'), s.mediaSites, '沒有。網站要用相機或麥克風時選「永遠允許」就會加到這裡。',
+      (_, { origin, top }) => send({ cmd: 'removeMediaSite', origin, top }));
+    siteList($('off-sites'), named(s.shields.offSites), '沒有。所有網站都會阻擋廣告。',
+      (site) => send({ cmd: 'removeOffSite', site }));
+  });
+  $('off-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let site = $('off-input').value.trim();
+    if (!site) return;
+    // 中文網域轉成 punycode，和 WebKit 回報的網址一致
+    try { site = new URL(site.includes('://') ? site : `https://${site}`).hostname; } catch (_) {}
+    const reply = await send({ cmd: 'addOffSite', site }, $('off-input'));
+    if (!reply.error) $('off-input').value = '';
+  });
+
+  // ---------- 過濾清單 ----------
+  const count = (n) => `${n.toLocaleString('zh-TW')} 條規則`;
+  $('filters-update').addEventListener('click', () => send({ cmd: 'updateFilters' }, $('filters-update')));
+  renderers.push((s) => {
+    const f = s.shields.filters;
+    const box = $('filter-lists');
+    const focused = document.activeElement && document.activeElement.id;
+    box.textContent = '';
+    for (const l of f.lists) {
+      const row = el('div', 'row');
+      const toggle = el('input');
+      toggle.type = 'checkbox';
+      toggle.id = `list-${l.id}`;
+      toggle.checked = l.on;
+      toggle.disabled = l.base;
+      toggle.addEventListener('change', () => send({ cmd: 'filterList', id: l.id, on: toggle.checked }, toggle));
+      const what = el('div', 'what');
+      const label = el('label', '', l.name);
+      label.htmlFor = toggle.id;
+      what.append(label, el('p', '', l.base ? `${l.about}（一定會使用）` : l.about));
+      if (l.error) what.append(el('p', 'bad', l.error));
+      row.append(toggle, what);
+      if (l.on && l.rules) row.append(el('span', 'kinds', count(l.rules)));
+      box.append(row);
+    }
+    if (focused && focused.startsWith('list-')) $(focused).focus();
+    $('filters-status').textContent = f.updating ? '正在更新…' : f.error || (f.rules ? `共 ${count(f.rules)}` : '還沒有規則');
+    $('filters-updated').textContent = f.updated ? `上次更新：${new Date(f.updated * 1000).toLocaleString('zh-TW', { dateStyle: 'long', timeStyle: 'short' })}` : '還沒有下載過';
+    $('filters-update').disabled = f.updating;
+  });
+
+  // ---------- 清除瀏覽資料 ----------
+  const boxes = ['clear-history', 'clear-site', 'clear-cache', 'clear-downloads'].map($);
+  const chosen = () => boxes.filter((b) => b.checked);
+  const rangeText = () => { const r = $('clear-range'); return r.value === 'all' ? '全部' : `${r.selectedOptions[0].textContent}的`; };
+  const nameOf = (b) => document.querySelector(`label[for="${b.id}"]`).textContent;
+  let clearing = false;
+  const updateClear = () => { $('clear').disabled = clearing || !chosen().length; };
+  boxes.forEach((b) => b.addEventListener('change', updateClear));
+  $('clear').addEventListener('click', () => {
+    const logout = $('clear-site').checked ? '大部分的網站會登出。' : '';
+    $('confirm-text').textContent = `會清除${rangeText()}${chosen().map(nameOf).join('、')}。${logout}這個動作無法復原。`;
+    $('confirm').showModal();
+  });
+  $('confirm-cancel').addEventListener('click', () => $('confirm').close());
+  $('confirm-clear').addEventListener('click', async () => {
+    $('confirm').close();
+    const range = rangeText();
+    clearing = true;
+    updateClear();
+    $('clear-result').textContent = '正在清除…';
+    const reply = await send({ cmd: 'clearData', what: chosen().map((b) => b.value), range: $('clear-range').value });
+    clearing = false;
+    updateClear();
+    $('clear-result').textContent = reply.cleared ? `已清除${range}${reply.cleared.join('、')}` : `沒有清除：${reply.error}`;
+    loadSites();
+  });
+
+  // ---------- 網站資料 ----------
+  let sites = null;
+  let wanted = 0;
+  function renderSites() {
+    if (!sites) return;
+    const query = $('site-filter').value.trim().toLowerCase();
+    const shown = sites.filter((s) => s.name.toLowerCase().includes(query));
+    $('site-count').textContent = query ? `找到 ${shown.length} 個網站` : `共 ${sites.length} 個網站`;
+    $('site-filter').hidden = !sites.length;
+    siteList($('site-data'), shown, query ? '沒有符合的網站' : '沒有網站存資料', async (name) => {
+      const reply = await send({ cmd: 'removeSiteData', name });
+      if (reply.sites) { sites = reply.sites; renderSites(); }
+    });
+  }
+  // 列出網站資料要動用 WebKit 的資料庫，看到這個分類時才去要
+  async function loadSites() {
+    if ($('privacy').hidden) return;
+    const ticket = ++wanted;
+    if (!sites) $('site-count').textContent = '讀取中…';
+    const reply = await call({ cmd: 'siteData' });
+    if (ticket !== wanted || !reply.sites) return;
+    sites = reply.sites;
+    renderSites();
+  }
+  $('site-filter').addEventListener('input', renderSites);
+  window.addEventListener('section', loadSites);
+
+  function render(rejected) {
+    if (!state) return;
+    for (const r of renderers) r(state, rejected);
+  }
+
+  // 網址後面的 # 是別的地方指定要看哪個分類；看完就拿掉，之後照使用者切換的為準
+  let first = location.hash.slice(1);
+  try {
+    if (first) history.replaceState(null, '', location.pathname);
+    else first = sessionStorage.getItem('section');
+  } catch (_) {}
+  show(first);
+  refresh();
+  // 切回這個分頁時更新（期間可能用選單或快速鍵改過）
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); loadSites(); } });
+  window.lumenSettings = { refresh, show };
+})();
+</script>
+</body>
+</html>

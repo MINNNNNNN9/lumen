@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width">
+<title>{{title}}</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --text: #1d1f25;
+    --text-2: #5d6175;
+    --text-3: #8b8fa3;
+    --divider: #e1e3ea;
+    --accent: #5a4be0;
+    --accent-press: #4a3cc9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181c;
+      --text: #eceef2;
+      --text-2: #a8abba;
+      --text-3: #7c8091;
+      --divider: #34363e;
+      --accent: #6b5cff;
+      --accent-press: #5a4be0;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 16vh 24px 48px; }
+  svg { width: 44px; height: 44px; stroke: var(--text-3); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { margin: 18px 0 8px; font-size: 24px; line-height: 1.3; font-weight: 600; }
+  p { color: var(--text-2); }
+  .url { margin-top: 14px; color: var(--text-3); font-size: 13px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  a {
+    display: inline-block; margin-top: 24px; padding: 7px 20px; border-radius: 8px;
+    background: var(--accent); color: #fff; text-decoration: none; font-weight: 500;
+  }
+  a:active { background: var(--accent-press); }
+  a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .code { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--divider); color: var(--text-3); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="8" width="34" height="28" rx="4"/><path d="M5 15.5h34M10 11.8h.01M14 11.8h.01"/><path d="m17.5 21.5 9 9M26.5 21.5l-9 9"/></svg>
+  <h1>{{title}}</h1>
+  <p>{{detail}}</p>
+  <p class="url">{{url}}</p>
+  <a href="{{retry}}" draggable="false">{{button}}</a>
+  <p class="code">{{code}}</p>
+</main>
+</body>
+</html>

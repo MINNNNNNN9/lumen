@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Lumen</string>
+	<key>CFBundleDisplayName</key>
+	<string>Lumen</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.lumen.browser</string>
+	<key>CFBundleExecutable</key>
+	<string>lumen</string>
+	<key>CFBundleIconFile</key>
+	<string>Lumen</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<!-- 由 scripts/bundle.sh 換成 Cargo.toml 的版本 -->
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<!-- 系統提供的面板與右鍵選單跟著使用者的系統語言 -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_TW</string>
+	<key>CFBundleAllowMixedLocalizations</key>
+	<true/>
+	<!-- 打包成 App 後系統預設會擋掉所有 http 網站；瀏覽器必須能開。只放寬網頁內容。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<!-- 少了這些說明，網站一要求使用，macOS 會直接讓 Lumen 當掉 -->
+	<key>NSCameraUsageDescription</key>
+	<string>你允許的網站可以使用相機，例如視訊會議。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>你允許的網站可以使用麥克風，例如視訊會議。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用來開啟區域網路上的網頁，例如路由器或 NAS 的設定頁。</string>
+	<!-- 有登記 http 與 https 才能設為預設瀏覽器。lumen:// 是內部頁面，不登記，外部程式開不了。 -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Web site URL</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>http</string>
+				<string>https</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>HTML document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.html</string>
+				<string>public.xhtml</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
