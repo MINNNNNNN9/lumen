@@ -347,7 +347,7 @@ pub fn failures(t: &Test) {
     assert!(!text.contains("lumen://"), "錯誤頁不能有內部頁面的來源：{text}");
     let (shown, target) = (t.js(true, "document.getElementById('url').value"), bad.clone());
     assert!(shown.contains(&port.to_string()), "網址列：{shown}");
-    assert!(!t.on(move |b| b.history.borrow().top(1000).iter().any(|(url, _)| **url == target)), "沒打開的記進歷程了");
+    assert!(!t.on(move |b| b.history.borrow().latest().any(|(url, _)| url == target)), "沒打開的記進歷程了");
 
     t.step("重試，上一頁和下一頁");
     revive(t, port);

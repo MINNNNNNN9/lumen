@@ -82,12 +82,12 @@ impl Test {
         }
     }
 
-    fn page_url(&self, name: &str) -> String {
+    pub(super) fn page_url(&self, name: &str) -> String {
         self.server.url(&format!("/tabs/page?n={name}"))
     }
 
     /// 在新分頁開測試網頁，等它載入完，回傳分頁編號。
-    fn open_tab(&self, name: &str) -> u64 {
+    pub(super) fn open_tab(&self, name: &str) -> u64 {
         let url = self.page_url(name);
         let id = self.on(move |b| {
             b.new_tab(&url, true);
@@ -97,7 +97,7 @@ impl Test {
         id
     }
 
-    fn loaded(&self, id: u64, name: &str) {
+    pub(super) fn loaded(&self, id: u64, name: &str) {
         self.until(&format!("分頁 {id} 的標題與載入中"), Some((format!("分頁測試 {name}"), false)), || {
             self.on(move |b| b.tab_index(id).map(|i| (b.tabs[i].title.clone(), b.tabs[i].loading)))
         });
@@ -111,7 +111,7 @@ impl Test {
         })
     }
 
-    fn active_tab(&self) -> u64 {
+    pub(super) fn active_tab(&self) -> u64 {
         self.on(|b| b.tabs[b.active].id)
     }
 

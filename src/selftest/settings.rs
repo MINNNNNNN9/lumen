@@ -116,8 +116,8 @@ fn general(t: &Test) {
     t.step("設定頁：從選單打開，已經開著就切過去");
     t.on(|b| b.handle_menu(menu::id::SETTINGS));
     is(t, "設定載入", "document.getElementById('memory-minutes').children.length > 0");
-    t.on(|b| b.handle_menu(menu::id::SHIELDS_SETTINGS));
-    is(t, "切到廣告阻擋", "!document.getElementById('shields').hidden && document.getElementById('general').hidden");
+    t.on(|b| b.handle_menu(menu::id::WEIGHT_SETTINGS));
+    is(t, "切到效能", "!document.getElementById('performance').hidden && document.getElementById('general').hidden");
     assert_eq!(t.on(|b| b.tabs.iter().filter(|t| t.url.starts_with(ui::SETTINGS_URL)).count()), 1);
 
     t.step("外觀：網頁和外框一起變");
@@ -126,7 +126,8 @@ fn general(t: &Test) {
         fill(t, "appearance", value);
         let expected = (choice == Appearance::Dark).to_string();
         t.wait(&format!("外觀變成 {value}"), || t.js(false, dark) == expected && t.js(true, dark) == expected);
-        assert!(setting(t, |s| s.appearance) == choice);
+        // 系統本來就是這個外觀時，上面馬上成立，設定可能還沒存
+        t.wait("外觀存進設定", || setting(t, |s| s.appearance) == choice);
     }
     fill(t, "appearance", "system");
     t.wait("外觀跟隨系統", || setting(t, |s| s.appearance) == Appearance::System);

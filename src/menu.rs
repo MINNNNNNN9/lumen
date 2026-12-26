@@ -46,7 +46,9 @@ pub mod id {
     /// 後面接 1–9
     pub const SELECT_TAB: &str = "select-tab-";
     pub const SHIELDS_TOGGLE: &str = "shields-toggle";
-    pub const SHIELDS_SETTINGS: &str = "shields-settings";
+    pub const LIGHTEN: &str = "weight-lighten";
+    pub const SLEEP_OTHERS: &str = "weight-sleep-others";
+    pub const WEIGHT_SETTINGS: &str = "weight-settings";
     /// 後面接書籤的網址。不用位置，書籤變動後才點到舊選單時也不會開錯
     pub const BOOKMARK: &str = "bm:";
     /// 其他書籤動作都用這個開頭，由 `bookmarks` 模組處理
@@ -300,41 +302,38 @@ pub fn build_main_menu(show_bar: bool, agent_on: bool) -> Menu {
     menu
 }
 
-/// 廣告阻擋按鈕的彈出選單。
-pub fn build_shields_menu(host: &str, on: bool, rules: usize, ready: bool) -> Menu {
-    let menu = Menu::new();
-    let status = if !ready {
-        "廣告阻擋：正在準備過濾規則…".to_string()
-    } else if on {
-        format!("廣告阻擋已開啟 · {rules} 條規則")
-    } else {
-        "廣告阻擋已關閉".to_string()
-    };
-    let title = if host.is_empty() { "此頁面".to_string() } else { host.to_string() };
-    menu.append_items(&[
-        &MenuItem::new(title, false, None),
-        &MenuItem::new(status, false, None),
-        &PredefinedMenuItem::separator(),
-        &CheckMenuItem::with_id(
-            id::SHIELDS_TOGGLE,
-            "為此網站開啟廣告阻擋",
-            !host.is_empty(),
-            on,
-            None,
-        ),
-        &item(id::SHIELDS_SETTINGS, "廣告阻擋設定…", None),
-    ])
-    .ok();
-    menu
+/// 這一頁的廣告現在怎麼處理。
+pub enum Ads {
+    /// 在設定裡整個關掉了
+    Off,
+    /// 規則還沒準備好
+    Preparing,
+    Site { skipped: bool },
 }
 
-/// 在設定裡把廣告阻擋整個關掉時，個別網站的開關沒有作用，只引導到設定頁。
-pub fn build_shields_off_menu() -> Menu {
+/// 按網址列上的重量：看用了多少，和可以怎麼變輕。
+pub fn build_weight_menu(host: &str, page: Option<&str>, total: &str, sleepable: usize, ads: Ads) -> Menu {
     let menu = Menu::new();
+    let note = |text: String| MenuItem::new(text, false, None);
+    let (text, enabled, on) = match ads {
+        Ads::Off => ("不載入廣告（在設定裡關掉了）".to_string(), false, false),
+        Ads::Preparing => ("不載入廣告（正在準備）".to_string(), false, false),
+        Ads::Site { skipped } => (format!("在 {host} 不載入廣告"), true, skipped),
+    };
+    let sleep = if sleepable == 0 {
+        "沒有可以休眠的分頁".to_string()
+    } else {
+        format!("讓其他 {sleepable} 個分頁休眠（含別的視窗，沒送出的內容會消失）")
+    };
     menu.append_items(&[
-        &MenuItem::new("廣告阻擋已對所有網站關閉", false, None),
+        &note(format!("這一頁 {}", page.unwrap_or("—"))),
+        &note(format!("整個 Lumen {total}")),
         &PredefinedMenuItem::separator(),
-        &item(id::SHIELDS_SETTINGS, "廣告阻擋設定…", None),
+        &item(id::LIGHTEN, "清掉用不到的部分", None),
+        &MenuItem::with_id(id::SLEEP_OTHERS, sleep, sleepable > 0, None),
+        &CheckMenuItem::with_id(id::SHIELDS_TOGGLE, text, enabled, on, None),
+        &PredefinedMenuItem::separator(),
+        &item(id::WEIGHT_SETTINGS, "設定…", None),
     ])
     .ok();
     menu

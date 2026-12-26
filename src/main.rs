@@ -47,6 +47,7 @@ mod tabs;
 mod tabstrip;
 mod ui;
 mod vault;
+mod weight;
 
 use app::{App, Shared};
 use block2::RcBlock;
@@ -99,6 +100,8 @@ enum UserEvent {
     MediaCheck { tab: u64, playing: bool },
     /// 網址列要建議，或要搜尋分頁
     Omnibox(omnibox::Ask),
+    /// 重量的選單和裡面的動作，見 weight.rs
+    Weight(weight::Event),
     /// 切到某個分頁，可能在別的視窗
     ShowTab(u64),
     /// 分頁開始或停止播放聲音
@@ -657,7 +660,6 @@ impl Browser {
         for url in urls {
             self.new_tab(url, true);
         }
-        self.update_newtab_data();
     }
 
     /// 視窗要關了。先放掉裡面的 WebView，最後才放掉視窗（tao 在那時關閉它）。
@@ -1494,7 +1496,6 @@ impl Browser {
                     }
                     out.gone.iter().for_each(|url| self.closed.borrow_mut().forget(Some(url)));
                     self.refresh_closed_menu();
-                    self.update_newtab_data();
                 }
                 out.reply
             }
@@ -1779,11 +1780,7 @@ impl Browser {
             "hasOther": !self.bookmarks.borrow().other.is_empty(),
             "showBar": self.settings.borrow().show_bookmarks_bar,
             "zoom": tab.map_or(100.0, |t| (t.zoom * 100.0).round()),
-            "shields": {
-                "on": self.shields_on_for(&url),
-                "ready": shields::is_ready(),
-                "applicable": is_web(&url),
-            },
+            "weight": self.weight(),
             "passwords": {
                 "available": tab.is_some_and(|t| !t.saved_accounts.is_empty() && url.starts_with("https://")),
                 "pending": tab.is_some_and(|t| self.pending_save.as_ref().is_some_and(|p| p.tab == t.id)),
@@ -1797,32 +1794,6 @@ impl Browser {
             .map(|t| if t.title.is_empty() { "Lumen".to_string() } else { t.title.clone() })
             .unwrap_or_else(|| "Lumen".into());
         self.window.set_title(&title);
-    }
-
-    fn update_newtab_data(&self) {
-        // 同一個網站只留造訪最多的那一頁
-        let mut seen = std::collections::HashSet::new();
-        let history = self.history.borrow();
-        let top: Vec<_> = history
-            .top(40)
-            .into_iter()
-            .filter(|(url, _)| !search::is_results_page(url))
-            .filter(|(url, _)| seen.insert(host_of(url)))
-            .take(8)
-            .map(|(url, v)| json!({ "url": url, "title": v.title }))
-            .collect();
-        let (engine, template) = search::current();
-        let data = json!({
-            "search": { "name": engine, "template": template },
-            "topSites": top,
-            "rules": shields::rule_count(),
-            "shieldsReady": shields::is_ready(),
-            "shieldsOn": self.settings.borrow().shields,
-            "sites": history.entries.len(),
-        });
-        if let Ok(mut d) = ui::NEWTAB_DATA.lock() {
-            *d = data.to_string();
-        }
     }
 
     /// 這個視窗要存進工作階段的內容。
@@ -1929,17 +1900,7 @@ impl Browser {
             "openBookmark" => self.open_bookmark(&msg.text, msg.new_tab),
             "bookmarkFolder" => self.show_bookmark_folder(&msg.path, msg.x, msg.y),
             "bookmarkOverflow" => self.show_bookmark_overflow(msg.from, msg.x, msg.y),
-            "shields" => {
-                let url = self.tabs.get(self.active).map(|t| t.url.clone()).unwrap_or_default();
-                let host = if is_web(&url) { host_of(&url) } else { String::new() };
-                let m = if self.settings.borrow().shields {
-                    let on = self.shields_on_for(&url);
-                    menu::build_shields_menu(&host, on, shields::rule_count(), shields::is_ready())
-                } else {
-                    menu::build_shields_off_menu()
-                };
-                self.popup(&m, msg.x, msg.y);
-            }
+            "weight" => self.ask_weight(weight::Event::Menu { window: self.window.id(), x: msg.x, y: msg.y }),
             "menu" => {
                 let m = menu::build_main_menu(self.settings.borrow().show_bookmarks_bar, self.agent_bridge.borrow().is_some());
                 self.popup(&m, msg.x, msg.y);
@@ -2020,7 +1981,9 @@ impl Browser {
             id::HISTORY => self.show_page(ui::HISTORY_URL),
             id::DOWNLOADS => self.show_page(ui::DOWNLOADS_URL),
             id::SETTINGS => self.open_settings(""),
-            id::SHIELDS_SETTINGS => self.open_settings("shields"),
+            id::LIGHTEN => self.ask_weight(weight::Event::Lighten { window: self.window.id() }),
+            id::SLEEP_OTHERS => self.ask_weight(weight::Event::SleepOthers { window: self.window.id() }),
+            id::WEIGHT_SETTINGS => self.open_settings("performance"),
             id::QUIT => self.request_quit(),
             id::DEFAULT_BROWSER => self.make_default_browser(),
             id::PRINT => self.print_active(),
@@ -2133,7 +2096,6 @@ impl Browser {
                             });
                         }
                     }
-                    self.update_newtab_data();
                 }
                 self.sync();
             }
@@ -2172,7 +2134,6 @@ impl Browser {
             UserEvent::Audio { tab } => self.refresh_audio(tab),
             UserEvent::ShieldsReady => {
                 self.reapply_shields_all();
-                self.update_newtab_data();
                 self.sync();
             }
             UserEvent::Password(msg) => self.handle_password(msg),
@@ -2233,6 +2194,7 @@ impl Browser {
             | UserEvent::MoveTabToWindow { .. }
             | UserEvent::OpenUrls(_)
             | UserEvent::Omnibox(_)
+            | UserEvent::Weight(_)
             | UserEvent::ShowTab(_)
             | UserEvent::Extension(_)
             | UserEvent::Agent(_) => {}
@@ -2371,6 +2333,7 @@ fn main() {
         }
         if now >= next_memory_check {
             app.trim_memory();
+            app.push_weights();
             extensions::keep_awake();
             next_memory_check = now + memory::CHECK;
         }

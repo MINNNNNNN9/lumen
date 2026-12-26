@@ -192,7 +192,6 @@ fn history(t: &Test) {
     wait_for("兩筆", "2 共 2 筆", || rows(t));
     let titles = text(t, false, "[...document.querySelectorAll('.row a')].map((a) => a.textContent).join('|')");
     assert_eq!(titles, "頁面 b <b>|頁面 a <b>", "標題要當成純文字");
-    assert_eq!(t.on(|b| b.history.borrow().top(1)[0].0.clone()), a, "載入最多次的排前面");
 
     t.step("歷程：舊格式自動轉換");
     let now = now_secs();

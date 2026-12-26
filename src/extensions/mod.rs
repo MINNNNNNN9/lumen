@@ -16,7 +16,7 @@ mod permissions;
 pub use crx::{Signer, TEST_STORE, real_store};
 #[cfg(feature = "selftest")]
 pub use host::{allows, storage};
-pub use host::{available, close_page, config, init, keep_awake, owner, user_agent};
+pub use host::{available, close_page, config, init, keep_awake, owner, processes, user_agent};
 
 use crate::app::{App, Target};
 use crate::page::{ESC, text};

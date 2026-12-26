@@ -42,7 +42,7 @@ pub fn classify(domain: &str, code: isize, url: &str) -> Outcome {
             102 | 204 => Outcome::Ignore,
             101 if !web => Outcome::Unsupported,
             103 => show("這個連接埠不能使用", "為了安全，瀏覽器不會連到這個連接埠。"),
-            104 => show("被廣告阻擋擋下來了", "這個網址在過濾清單裡。如果你信任它，可以按網址列右邊的盾牌，為這個網站關閉廣告阻擋。"),
+            104 => show("這是廣告或追蹤器的網址", "Lumen 沒有載入它。如果你信任這個網站，可以按網址列右邊的重量，取消「不載入廣告」。"),
             _ => unknown(),
         };
     }

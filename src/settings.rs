@@ -250,7 +250,6 @@ impl Browser {
         settings.save();
         drop(settings);
         apply(&self.settings.borrow());
-        self.update_newtab_data();
         if key == "shields" {
             // 關著的時候不更新清單，打開時補上
             self.refresh_shields(shields::Mode::Check);
@@ -324,7 +323,6 @@ impl Browser {
         let cleared = self.history.borrow_mut().clear_since(since);
         // 「重新開啟已關閉的分頁」也是瀏覽紀錄的一部分，它沒有記時間，一律清掉
         self.forget_closed(None);
-        self.update_newtab_data();
         cleared
     }
 

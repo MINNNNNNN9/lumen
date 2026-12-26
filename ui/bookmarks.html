@@ -5,37 +5,39 @@
 <title>書籤</title>
 <style>
   :root {
-    --bg: #f6f7f9;
+    --bg: #f6f4ee;
     --card: #ffffff;
-    --text: #1d1f25;
-    --text-2: #5d6175;
-    --text-3: #8b8fa3;
-    --divider: #e1e3ea;
-    --hover: rgba(29, 31, 37, 0.05);
-    --selected: rgba(107, 92, 255, 0.14);
+    --text: #23211c;
+    --text-2: #69655b;
+    --text-3: #8d8778;
+    --divider: #e4e0d6;
+    --hover: rgba(35, 33, 28, 0.05);
+    --selected: rgba(180, 95, 6, 0.14);
     --field: #ffffff;
-    --accent: #6b5cff;
+    --accent: #b45f06;
+    --on-accent: #ffffff;
     --danger: #d6392c;
-    --toast: #2b2d35;
+    --toast: #2e2b24;
     --toast-text: #ffffff;
-    --toast-link: #b3aaff;
+    --toast-link: #f5bf86;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #17181c;
-      --card: #23242a;
-      --text: #eceef2;
-      --text-2: #a8abba;
-      --text-3: #7c8091;
-      --divider: #34363e;
+      --bg: #1a1916;
+      --card: #282620;
+      --text: #ece9e1;
+      --text-2: #b0aa9c;
+      --text-3: #857f72;
+      --divider: #37342d;
       --hover: rgba(255, 255, 255, 0.06);
-      --selected: rgba(138, 125, 255, 0.24);
-      --field: #15161a;
-      --accent: #8a7dff;
+      --selected: rgba(240, 163, 90, 0.24);
+      --field: #161512;
+      --accent: #f0a35a;
+      --on-accent: #23211c;
       --danger: #ff6b5e;
-      --toast: #eceef2;
-      --toast-text: #1d1f25;
-      --toast-link: #5545e0;
+      --toast: #ece9e1;
+      --toast-text: #23211c;
+      --toast-link: #a85505;
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -61,7 +63,7 @@
     background: var(--card); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap;
   }
   button:hover { background: var(--hover); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   button.danger { color: var(--danger); }
 
   /* 選取時換成動作列，高度固定，清單才不會跳動 */
@@ -333,7 +335,7 @@
   const count = (nodes) => nodes.reduce((n, b) => n + (b.children ? count(b.children) : 1), 0);
 
   // ---------- 畫面 ----------
-  const TILE_COLORS = ['#6b5cff', '#fb542b', '#1f9d6b', '#2a8be0', '#c0518f', '#b7791f'];
+  const TILE_COLORS = ['#b45f06', '#8c6d3f', '#1f9d6b', '#2a8be0', '#c0518f', '#b7791f'];
   function hostOf(url) {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
   }

@@ -6,34 +6,34 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #f6f7f9;
+    --bg: #f6f4ee;
     --card: #ffffff;
-    --text: #1d1f25;
-    --text-2: #5d6175;
-    --text-3: #757a8f;
-    --divider: #e1e3ea;
-    --hover: rgba(29, 31, 37, 0.05);
+    --text: #23211c;
+    --text-2: #69655b;
+    --text-3: #787364;
+    --divider: #e4e0d6;
+    --hover: rgba(35, 33, 28, 0.05);
     --field: #ffffff;
-    --accent: #6b5cff;
-    --accent-soft: rgba(107, 92, 255, 0.12);
-    --off: #c4c7d2;
+    --accent: #b45f06;
+    --accent-soft: rgba(180, 95, 6, 0.12);
+    --off: #cbc6b9;
     --danger: #d6392c;
     --warn-bg: #fff5e5;
     --warn-line: #f0d9ae;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #17181c;
-      --card: #23242a;
-      --text: #eceef2;
-      --text-2: #a8abba;
-      --text-3: #8d91a3;
-      --divider: #34363e;
+      --bg: #1a1916;
+      --card: #282620;
+      --text: #ece9e1;
+      --text-2: #b0aa9c;
+      --text-3: #968f81;
+      --divider: #37342d;
       --hover: rgba(255, 255, 255, 0.06);
-      --field: #15161a;
-      --accent: #8a7dff;
-      --accent-soft: rgba(138, 125, 255, 0.18);
-      --off: #4a4d59;
+      --field: #161512;
+      --accent: #f0a35a;
+      --accent-soft: rgba(240, 163, 90, 0.18);
+      --off: #524e44;
       --danger: #ff6b5e;
       --warn-bg: #2c261a;
       --warn-line: #57492c;
@@ -66,6 +66,7 @@
   h2 { font-size: 18px; font-weight: 600; margin: 3px 0 14px; }
   h3 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 24px 0 8px 4px; }
   h3 + .note { margin-top: -4px; }
+  summary { margin: 14px 4px 0; color: var(--text-2); font-size: 13px; cursor: pointer; }
   .note { color: var(--text-3); font-size: 12.5px; margin: 0 4px 10px; }
   .card { background: var(--card); border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; }
   .card + .card { margin-top: 14px; }
@@ -270,7 +271,7 @@
         </div>
         <div class="row">
           <input type="checkbox" id="clear-history" value="history" checked>
-          <div class="what"><label for="clear-history">歷程記錄</label><p>網址列的自動完成和新分頁的常用網站也會跟著清掉</p></div>
+          <div class="what"><label for="clear-history">歷程記錄</label><p>網址列的自動完成和新分頁的「接著看」也會跟著清掉</p></div>
         </div>
         <div class="row">
           <input type="checkbox" id="clear-site" value="site">
@@ -301,33 +302,6 @@
       </div>
     </section>
 
-    <section data-title="廣告阻擋" id="shields">
-      <div class="card">
-        <div class="row">
-          <div class="what"><label for="shields-on">廣告阻擋</label><p>擋下廣告與追蹤器。關掉後對所有網站都沒有作用。</p></div>
-          <div class="control"><input type="checkbox" class="switch" id="shields-on" data-set="shields" data-from="shields.on"></div>
-        </div>
-      </div>
-      <h3>關閉廣告阻擋的網站</h3>
-      <p class="note">子網域要分開加。已經開著的頁面要重新載入才會套用。</p>
-      <div class="card">
-        <div class="list" id="off-sites"></div>
-        <form class="row" id="off-form">
-          <div class="what"><input type="text" id="off-input" aria-label="網站" placeholder="example.com" autocomplete="off" spellcheck="false"></div>
-          <div class="control"><button class="main-button">新增</button></div>
-        </form>
-      </div>
-      <h3>過濾清單</h3>
-      <p class="note">清單越多擋得越多，也越容易誤擋。網站怪怪的時候，可以先把那個網站加到上面試試。</p>
-      <div class="card">
-        <div id="filter-lists"></div>
-        <div class="row">
-          <div class="what"><span class="label" id="filters-status" role="status"></span><p id="filters-updated"></p></div>
-          <div class="control"><button class="main-button" id="filters-update">立即更新</button></div>
-        </div>
-      </div>
-    </section>
-
     <section data-title="效能" id="performance">
       <div class="card">
         <div class="row">
@@ -339,6 +313,34 @@
           <div class="control"><select id="memory-minutes" data-set="memorySaverMinutes"></select></div>
         </div>
       </div>
+      <h3>廣告</h3>
+      <div class="card">
+        <div class="row">
+          <div class="what"><label for="shields-on">不載入廣告</label><p>廣告和追蹤器不下載也不執行，網頁比較輕。某個網站怪怪的時候，按網址列上的重量就能單獨為它打開。</p></div>
+          <div class="control"><input type="checkbox" class="switch" id="shields-on" data-set="shields" data-from="shields.on"></div>
+        </div>
+      </div>
+      <details data-if="shields.on=true">
+        <summary>例外的網站與清單</summary>
+        <h3>照常載入廣告的網站</h3>
+        <p class="note">子網域要分開加。已經開著的頁面要重新載入才會套用。</p>
+        <div class="card">
+          <div class="list" id="off-sites"></div>
+          <form class="row" id="off-form">
+            <div class="what"><input type="text" id="off-input" aria-label="網站" placeholder="example.com" autocomplete="off" spellcheck="false"></div>
+            <div class="control"><button class="main-button">新增</button></div>
+          </form>
+        </div>
+        <h3>用哪些清單認出廣告</h3>
+        <p class="note">清單越多認得越多，也越容易認錯。</p>
+        <div class="card">
+          <div id="filter-lists"></div>
+          <div class="row">
+            <div class="what"><span class="label" id="filters-status" role="status"></span><p id="filters-updated"></p></div>
+            <div class="control"><button class="main-button" id="filters-update">立即更新</button></div>
+          </div>
+        </div>
+      </details>
     </section>
 
     <section data-title="AI agent" id="agent">
@@ -543,7 +545,7 @@
       (site) => send({ cmd: 'removeNeverSave', site }));
     siteList($('media-sites'), s.mediaSites, '沒有。網站要用相機或麥克風時選「永遠允許」就會加到這裡。',
       (_, { origin, top }) => send({ cmd: 'removeMediaSite', origin, top }));
-    siteList($('off-sites'), named(s.shields.offSites), '沒有。所有網站都會阻擋廣告。',
+    siteList($('off-sites'), named(s.shields.offSites), '沒有。',
       (site) => send({ cmd: 'removeOffSite', site }));
   });
   $('off-form').addEventListener('submit', async (e) => {

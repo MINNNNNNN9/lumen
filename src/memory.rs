@@ -8,6 +8,7 @@
 //! 這個通知是整台電腦共用的，其他用 WebKit 的 App 也會跟著清一次快取；WebKit 沒有只針對
 //! 單一程序的作法。所以只在真的需要時才送，見 [`Trimmer`]。
 
+use objc2::runtime::{AnyObject, Sel};
 use objc2::{msg_send, sel};
 use objc2_web_kit::WKWebView;
 use std::collections::HashMap;
@@ -19,8 +20,8 @@ pub const CHECK: Duration = Duration::from_secs(10);
 /// 兩次清理至少隔這麼久
 const INTERVAL: Duration = Duration::from_secs(30);
 const MB: u64 = 1024 * 1024;
-/// 一個網頁程序用到這麼多才清
-const HIGH: u64 = 250 * MB;
+/// 一個網頁程序用到這麼多才清，也算是「重」
+pub const HIGH: u64 = 250 * MB;
 /// 清過之後又多了這麼多才再清。有些網頁本來就需要很多，一直清只會變慢
 const GROWTH: u64 = 60 * MB;
 
@@ -68,18 +69,41 @@ pub fn trim() {
 
 /// 這個 WebView 的網頁程序和它的用量（和「活動監視器」的算法相同）。查不到就是 None。
 pub fn usage(webview: &WKWebView) -> Option<(c_int, u64)> {
-    let pid: c_int = unsafe {
-        // 不是公開的介面，哪天沒有了就只是不清理
-        let known: bool = msg_send![webview, respondsToSelector: sel!(_webProcessIdentifier)];
-        if !known {
-            return None;
-        }
-        msg_send![webview, _webProcessIdentifier]
-    };
-    (pid > 0).then(|| footprint(pid)).flatten().map(|n| (pid, n))
+    let pid = web_process(webview)?;
+    footprint(pid).map(|n| (pid, n))
 }
 
-fn footprint(pid: c_int) -> Option<u64> {
+/// 這個物件回報的程序編號。都不是公開的介面，哪天沒有了就只是量不到、不清理。
+///
+/// SAFETY: `name` 要是不帶參數、回傳 `pid_t` 的方法
+unsafe fn process(object: &AnyObject, name: Sel) -> Option<c_int> {
+    let known: bool = unsafe { msg_send![object, respondsToSelector: name] };
+    let pid: c_int = if known { unsafe { objc2::runtime::MessageReceiver::send_message(object, name, ()) } } else { 0 };
+    (pid > 0).then_some(pid)
+}
+
+/// 顯示這個 WebView 的網頁程序；還沒載入或當掉了就沒有。
+pub fn web_process(webview: &WKWebView) -> Option<c_int> {
+    unsafe { process(webview, sel!(_webProcessIdentifier)) }
+}
+
+/// WebKit 給所有網頁共用的程序：繪圖和影音、網路。
+pub fn shared_processes(webview: &WKWebView) -> impl Iterator<Item = c_int> {
+    unsafe {
+        let store = webview.configuration().websiteDataStore();
+        [process(webview, sel!(_gpuProcessIdentifier)), process(&store, sel!(_networkProcessIdentifier))]
+    }
+    .into_iter()
+    .flatten()
+}
+
+/// 給人看的大小，單位和「活動監視器」相同。
+pub fn label(bytes: u64) -> String {
+    let mb = (bytes as f64 / MB as f64).round();
+    if mb < 1000.0 { format!("{mb} MB") } else { format!("{:.1} GB", bytes as f64 / (1024 * MB) as f64) }
+}
+
+pub fn footprint(pid: c_int) -> Option<u64> {
     /// `<sys/resource.h>` 的 `rusage_info_v0`
     #[repr(C)]
     #[derive(Default)]
@@ -123,6 +147,11 @@ mod tests {
         assert!(t.check(at(420), &mb(&[(2, 300)])));
         t.check(at(440), &mb(&[(2, 280)]));
         assert!(t.check(at(600), &mb(&[(3, 260)])), "新的程序");
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!([0, 139 * MB, 999 * MB, 1000 * MB, 1638 * MB].map(label), ["0 MB", "139 MB", "999 MB", "1.0 GB", "1.6 GB"]);
     }
 
     #[test]

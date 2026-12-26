@@ -369,6 +369,7 @@ impl App {
             | UserEvent::OpenUrls(_)
             | UserEvent::Omnibox(_)
             | UserEvent::ShowTab(_)
+            | UserEvent::Weight(_)
             | UserEvent::Extension(_)
             | UserEvent::Agent(_) => None,
             #[cfg(feature = "selftest")]
@@ -430,6 +431,8 @@ impl App {
             }
             UserEvent::Omnibox(ask) => self.answer(&ask),
             UserEvent::ShowTab(id) => self.show_tab(id),
+            UserEvent::Weight(event) => self.handle_weight(event),
+            UserEvent::Internal(req) if req.page == "/newtab" => self.handle_newtab(req),
             UserEvent::Agent(req) => self.handle_agent(req),
             UserEvent::Extension(event) => self.handle_extension(event, target),
             #[cfg(feature = "selftest")]

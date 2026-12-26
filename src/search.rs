@@ -60,7 +60,7 @@ pub fn keyword_url(text: &str) -> Option<String> {
     with(|c| c.keyword_url(text))
 }
 
-/// 這是不是搜尋結果頁。常用網站不列這種頁面。
+/// 這是不是搜尋結果頁。「接著看」不列這種頁面。
 pub fn is_results_page(url: &str) -> bool {
     with(|c| c.is_results_page(url))
 }

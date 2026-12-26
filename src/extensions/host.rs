@@ -9,7 +9,7 @@
 use super::Event;
 use crate::app::{App, Target};
 use crate::page::{self, text};
-use crate::{UserEvent, is_web, ui};
+use crate::{UserEvent, is_web, memory, ui};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -32,6 +32,7 @@ use objc2_web_kit::{
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null_mut};
 use tao::event_loop::EventLoopProxy;
@@ -416,6 +417,16 @@ pub fn keep_awake() {
             }
         }
     }
+}
+
+/// 擴充功能的背景程式用的程序，算記憶體用量時要用。
+pub fn processes() -> Vec<c_int> {
+    let background = |context: &WKWebExtensionContext| -> Option<Retained<WKWebView>> {
+        // 不是公開的介面，沒有了就只是少算這一份
+        let known: bool = unsafe { msg_send![context, respondsToSelector: sel!(_backgroundWebView)] };
+        if known { unsafe { msg_send![context, _backgroundWebView] } } else { None }
+    };
+    CONTEXTS.with(|c| c.borrow().values().filter_map(|c| memory::web_process(&*background(c)?)).collect())
 }
 
 fn belongs(action: &WKWebExtensionAction, id: &str) -> bool {

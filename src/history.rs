@@ -39,7 +39,7 @@ const MAX_TITLE: usize = 500;
 /// 歷程記錄頁一次最多要幾筆
 const MAX_PAGE: u64 = 2_000;
 
-/// 一個網址的彙總，給網址列建議和常用網站用。
+/// 一個網址的彙總，給網址列建議用。
 #[derive(Clone, Debug)]
 pub struct Visit {
     pub title: String,
@@ -206,19 +206,13 @@ impl History {
 
     // ---------- 查詢 ----------
 
-    /// 依造訪次數排序，給網址列自動完成與新分頁的常用網站用。
-    pub fn top(&self, limit: usize) -> Vec<(&String, &Visit)> {
-        let order = |a: &(&String, &Visit), b: &(&String, &Visit)| {
-            b.1.visits.cmp(&a.1.visits).then(b.1.last.cmp(&a.1.last)).then(a.0.cmp(b.0))
-        };
-        let mut all: Vec<_> = self.entries.iter().collect();
-        // 每載入一頁都會呼叫，只排要用到的部分
-        if limit < all.len() {
-            all.select_nth_unstable_by(limit, order);
-            all.truncate(limit);
-        }
-        all.sort_unstable_by(order);
-        all
+    /// 最近看過的（網址, 標題），新的在前，同一頁只出現一次。
+    pub fn latest(&self) -> impl Iterator<Item = (&str, &str)> {
+        let mut seen = HashSet::new();
+        self.visits.iter().rev().filter(move |v| seen.insert(&*v.url)).filter_map(|v| {
+            let page = self.entries.get(&*v.url)?;
+            Some((&*v.url, page.title.as_str()))
+        })
     }
 
     /// 新的在前。`query` 以空白分成多個字詞，標題或網址要全部包含才算符合（不分大小寫）。
@@ -664,8 +658,7 @@ mod tests {
         assert_eq!(list(&h, "b.com").len(), 5);
         // 次數和以前一樣，每次載入都算
         assert_eq!((h.entries[A].visits, h.entries[B].visits), (3, 101));
-        assert_eq!(h.top(1)[0].0, B);
-        assert_eq!(h.top(10).iter().map(|(u, _)| u.as_str()).collect::<Vec<_>>(), [B, A]);
+        assert_eq!(h.latest().collect::<Vec<_>>(), [(B, "B"), (A, "A")], "同一頁只出現一次");
     }
 
     #[test]
@@ -883,9 +876,9 @@ mod tests {
         assert!(h.entries.contains_key("https://new.com/0"));
         assert_eq!(h.visits.len(), dir.open().visits.len());
         let start = std::time::Instant::now();
-        h.top(40);
+        assert_eq!(h.latest().take(6).count(), 6);
         h.list("x.com 19", None, 200);
-        eprintln!("常用網站與搜尋：{:?}", start.elapsed());
+        eprintln!("最近看過的與搜尋：{:?}", start.elapsed());
     }
 
     #[test]

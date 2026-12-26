@@ -31,6 +31,7 @@ mod find_history;
 mod page;
 mod settings;
 mod tabs;
+mod weight;
 mod windows;
 
 /// 送進主迴圈執行的工作
@@ -384,12 +385,13 @@ impl Test {
     }
 
     fn run(&self) {
-        let sections: [(&str, fn(&Test)); 20] = [
+        let sections: [(&str, fn(&Test)); 21] = [
             ("downloads", Self::downloads),
             ("find_history", find_history::run),
             ("bookmarks", bookmarks::run),
             ("settings", settings::run),
             ("tabs", tabs::run),
+            ("weight", weight::run),
             ("page-media", page::media),
             ("page-failures", page::failures),
             ("page-crashes", page::crashes),
@@ -410,10 +412,18 @@ impl Test {
         let only = std::env::var("LUMEN_SELFTEST").unwrap_or_default();
         // 要連真的商店和網站，結果會跟著它們變，所以指名才跑
         let real: (&str, fn(&Test)) = ("real_extensions", extensions::real);
+        let picked = |name: &str, n: &str| n == name || name.split('-').next() == Some(n);
+        // 打錯名字時不能一段都沒跑就說通過
+        for n in only.split(',').filter(|n| !n.is_empty() && *n != real.0) {
+            if !sections.iter().any(|(name, _)| picked(name, n)) {
+                eprintln!("[selftest] 沒有「{n}」這一段");
+                std::process::exit(1);
+            }
+        }
         let sections = sections.into_iter().chain((only == real.0).then_some(real));
         let mut failed = Vec::new();
         for (name, section) in sections {
-            if !only.is_empty() && !only.split(',').any(|n| n == name || name.split('-').next() == Some(n)) {
+            if !only.is_empty() && !only.split(',').any(|n| picked(name, n)) {
                 continue;
             }
             println!("[selftest] ===== {name}");

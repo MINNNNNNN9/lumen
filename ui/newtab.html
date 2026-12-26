@@ -4,148 +4,195 @@
 <meta charset="utf-8">
 <title>新分頁</title>
 <style>
+  :root {
+    --paper: #fbfaf7;
+    --ink: #23211c;
+    --ink-2: #69655b;
+    --line: #dcd8ce;
+    --bar: #b9b4a7;
+    --heavy: #d97a1f;
+    --hover: rgba(35, 33, 28, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1a1916;
+      --ink: #ece9e1;
+      --ink-2: #a19c90;
+      --line: #37342d;
+      --bar: #5f5b50;
+      --heavy: #f0a35a;
+      --hover: rgba(255, 255, 255, 0.06);
+    }
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
   body {
-    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
-    color: #fff;
-    overflow: hidden;
-    background:
-      radial-gradient(1200px 700px at 15% 110%, rgba(255, 105, 64, 0.55), transparent 60%),
-      radial-gradient(900px 600px at 90% -10%, rgba(116, 92, 255, 0.65), transparent 60%),
-      radial-gradient(800px 500px at 60% 60%, rgba(40, 160, 255, 0.25), transparent 70%),
-      linear-gradient(160deg, #1b1446 0%, #2a1d5c 40%, #3a1c4a 75%, #4a1f2e 100%);
-    user-select: none;
-    -webkit-user-select: none;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+    color: var(--ink); background: var(--paper);
+    user-select: none; -webkit-user-select: none; cursor: default;
   }
-  .page { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; }
+  main { width: min(620px, 86vw); margin: 0 auto; padding: 16vh 0 10vh; }
+  h2 { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  section { margin-top: 52px; }
+  [hidden] { display: none !important; }
 
-  /* 左上角統計 */
-  .stats { position: absolute; top: 28px; left: 32px; display: flex; gap: 28px; }
-  .stat .num { font-size: 34px; font-weight: 500; letter-spacing: -0.5px; }
-  .stat .num.green { color: #6fe0b0; }
-  .stat .num.purple { color: #b9a8ff; }
-  .stat .label { font-size: 12px; opacity: 0.75; margin-top: 2px; }
-  .stats-title { position: absolute; top: 10px; left: 32px; font-size: 11px; opacity: 0.6; letter-spacing: 0.3px; }
-
-  /* 右上角時鐘 */
-  .clock { position: absolute; top: 22px; right: 36px; font-size: 44px; font-weight: 300; letter-spacing: -1px; text-shadow: 0 2px 16px rgba(0,0,0,0.25); }
-
-  .center { margin-top: 24vh; width: min(640px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 36px; }
-
-  form.search {
-    width: 100%;
-    height: 50px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 18px;
-    border-radius: 25px;
-    background: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
-    color: #1d1f25;
+  #go input {
+    width: 100%; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; outline: 0;
+    background: transparent; color: inherit; font: inherit; font-size: 24px; cursor: text;
+    user-select: text; -webkit-user-select: text;
   }
-  form.search svg { width: 18px; height: 18px; stroke: #6b7084; fill: none; stroke-width: 1.8; stroke-linecap: round; flex: none; }
-  form.search input { flex: 1; border: 0; outline: 0; background: transparent; font: 16px -apple-system, "PingFang TC", sans-serif; color: inherit; user-select: text; -webkit-user-select: text; }
-  form.search input::placeholder { color: #8b8fa3; }
+  #go input::placeholder { color: var(--ink-2); }
+  #go input:focus { border-color: var(--ink); }
 
-  .sites { display: grid; grid-template-columns: repeat(4, 96px); gap: 14px 18px; justify-content: center; }
-  .site {
-    display: flex; flex-direction: column; align-items: center; gap: 8px;
-    padding: 10px 4px; border-radius: 14px; text-decoration: none; color: #fff;
+  .sum { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .sum strong { font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .row { position: relative; display: flex; align-items: center; gap: 14px; margin: 0 -10px; padding: 0 10px; border-radius: 8px; }
+  .row:hover, .row:focus-within { background: var(--hover); }
+  .row > .open {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 7px 0;
+    border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none;
   }
-  .site:hover { background: rgba(255, 255, 255, 0.12); }
-  .site .tile {
-    width: 56px; height: 56px; border-radius: 14px;
-    background: rgba(255, 255, 255, 0.92);
-    display: grid; place-items: center;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
-    font-size: 22px; font-weight: 600; color: #4a3fbf;
-  }
-  .site .tile img { width: 30px; height: 30px; border-radius: 6px; }
-  .site .name { font-size: 12px; max-width: 88px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0,0,0,0.35); }
-  .empty { opacity: 0.7; font-size: 13px; }
+  .name { flex: 0 1 230px; width: 230px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .track { flex: 1; min-width: 40px; }
+  .bar { display: block; height: 6px; min-width: 2px; border-radius: 3px; background: var(--bar); transition: width 0.4s; }
+  .heavy .bar { background: var(--heavy); }
+  .size { flex: none; width: 64px; text-align: right; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .asleep .name { color: var(--ink-2); }
+  /* 放在右邊外側，數字才會和上面的合計對齊；仍然是這一列的一部分，移過去不會消失 */
+  .sleep { position: absolute; left: 100%; width: 44px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: inherit; font-size: 13px; opacity: 0; }
+  .row:hover .sleep:enabled, .sleep:focus-visible { opacity: 1; }
+  .sleep:hover { background: var(--hover); color: var(--ink); }
+  .foot { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+  #recent .name { flex: 0 1 auto; width: auto; }
+  #recent .host { flex: none; color: var(--ink-2); font-size: 13px; }
+  :focus-visible { outline: 2px solid var(--heavy); outline-offset: 1px; }
+  #go input:focus-visible { outline: 0; }
+
+  /* 視窗窄的時候右邊放不下「休眠」，留位置給它 */
+  @media (max-width: 760px) { main { width: auto; padding-left: 24px; padding-right: 64px; } }
 
   /* 私密視窗 */
-  :root[data-private] body {
-    background:
-      radial-gradient(1000px 640px at 85% -10%, rgba(140, 104, 255, 0.4), transparent 60%),
-      linear-gradient(160deg, #150b2b 0%, #21133f 55%, #2c1a52 100%);
+  .private { display: none; color: var(--ink-2); font-size: 14px; line-height: 1.7; }
+  .private h1 { font-size: 16px; font-weight: 500; color: var(--ink); margin-bottom: 6px; }
+  :root[data-private] {
+    color-scheme: dark;
+    --paper: #1a0f33; --ink: #f1ecff; --ink-2: #b3a5d8; --line: #4a3680; --bar: #7d69b3; --heavy: #ffb86b;
+    --hover: rgba(255, 255, 255, 0.07);
   }
-  .private { display: none; max-width: 520px; padding: 20px 24px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); line-height: 1.65; }
-  .private h1 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
-  .private p { font-size: 13.5px; opacity: 0.85; }
-  .private p + p { margin-top: 8px; }
   :root[data-private] .private { display: block; }
-  :root[data-private] .sites, :root[data-private] .visited { display: none; }
-
-  .footer { position: absolute; bottom: 18px; right: 28px; font-size: 11px; opacity: 0.55; }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
 </style>
 </head>
 <body>
-<div class="page">
-  <div class="stats-title">廣告阻擋</div>
-  <div class="stats">
-    <div class="stat"><div class="num green" id="rules">—</div><div class="label">條過濾規則</div></div>
-    <div class="stat visited"><div class="num purple" id="sites">—</div><div class="label">個造訪過的網頁</div></div>
-  </div>
-  <div class="clock" id="clock"></div>
-
-  <div class="center">
-    <form class="search" id="search">
-      <svg viewBox="0 0 18 18"><circle cx="8" cy="8" r="5.5"/><path d="m12.5 12.5 3.5 3.5"/></svg>
-      <input id="q" placeholder="搜尋網路" autocomplete="off">
-    </form>
-    <div class="sites" id="sites-grid"></div>
-    <div class="private">
-      <h1>這是私密視窗</h1>
-      <p>關掉所有私密視窗後，這裡的瀏覽紀錄、Cookie 和網站資料都會消失，也不會儲存密碼。下載的檔案和加入的書籤會留著。</p>
-      <p>你去的網站、公司或學校的網路，以及網路業者仍然看得到你的活動。</p>
-    </div>
-  </div>
-  <div class="footer">Lumen · Rust + WebKit</div>
-</div>
+<main>
+  <form id="go"><input id="q" placeholder="要去哪裡？" aria-label="搜尋或輸入網址" autocomplete="off" spellcheck="false"></form>
+  <section class="private">
+    <h1>這是私密視窗</h1>
+    <p>關掉所有私密視窗後，這裡的瀏覽紀錄、Cookie 和網站資料都會消失，也不會儲存密碼。下載的檔案和加入的書籤會留著。</p>
+    <p>你去的網站、公司或學校的網路，以及網路業者仍然看得到你的活動。</p>
+  </section>
+  <section id="weight" hidden>
+    <div class="sum"><h2>Lumen 現在用了</h2><strong id="total"></strong></div>
+    <div id="tabs"></div>
+    <p class="foot">其他 <span id="other"></span>：沒有列在上面的一切，例如 Lumen 本身、擴充功能和網頁共用的部分</p>
+  </section>
+  <section id="recent" hidden>
+    <h2>接著看</h2>
+    <div id="pages"></div>
+  </section>
+</main>
 <script>
-  const pad = (n) => String(n).padStart(2, '0');
-  const tick = () => { const d = new Date(); document.getElementById('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-  tick();
-  setInterval(tick, 5000);
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // 網頁標題是外來的，一律用 textContent
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
 
-  const fmt = (n) => n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : String(n);
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let seq = 0;
+  const send = (body) => new Promise((done) => {
+    const id = ++seq;
+    const got = (e) => {
+      if (e.source !== window || !e.data || e.data.lumen !== 'reply' || e.data.id !== id) return;
+      window.removeEventListener('message', got);
+      done(JSON.parse(e.data.body));
+    };
+    window.addEventListener('message', got);
+    window.postMessage({ lumen: 'request', id, body: JSON.stringify(body) }, '*');
+  });
+  // 回覆可能不照順序到，只畫最新的
+  let drawn = 0;
+  const ask = async (body) => {
+    const at = seq + 1;
+    const state = await send(body);
+    if (!state || at < drawn) return;
+    drawn = at;
+    draw(state);
+  };
 
-  const loaded = fetch('lumen://app/data.json').then((r) => r.json());
-  // 用設定的搜尋引擎；資料還沒到就按 Enter 時，等它到了再送出
-  document.getElementById('search').addEventListener('submit', async (e) => {
+  // 每幾秒更新一次，元素要重複使用，不然游標下的按鈕和鍵盤焦點會一直被換掉
+  const rows = new Map();
+  function tabRow(id) {
+    const row = el('div', 'row');
+    const open = el('button', 'open');
+    const track = el('span', 'track');
+    track.append(el('span', 'bar'));
+    open.append(el('span', 'name'), track, el('span', 'size'));
+    open.addEventListener('click', () => ask({ cmd: 'show', id }));
+    const sleep = el('button', 'sleep', '休眠');
+    sleep.title = '釋放這個分頁的記憶體。切回去時會重新載入，還沒送出的內容會消失';
+    sleep.addEventListener('click', () => ask({ cmd: 'sleep', id }));
+    row.append(open, sleep);
+    return row;
+  }
+  function draw({ total, other, tabs, recent }) {
+    $('weight').hidden = false;
+    $('total').textContent = total;
+    $('other').textContent = other;
+    const most = Math.max(1, ...tabs.map((t) => t.bytes));
+    const keep = new Set(tabs.map((t) => t.id));
+    for (const [id, row] of rows) if (!keep.has(id)) { row.remove(); rows.delete(id); }
+    tabs.forEach((t, i) => {
+      if (!rows.has(t.id)) rows.set(t.id, tabRow(t.id));
+      const row = rows.get(t.id);
+      row.classList.toggle('heavy', t.heavy);
+      row.classList.toggle('asleep', t.asleep);
+      row.querySelector('.name').textContent = t.title;
+      row.querySelector('.open').title = `${t.title}\n${t.host}`;
+      row.querySelector('.bar').style.width = `${(t.bytes / most) * 100}%`;
+      row.querySelector('.bar').hidden = t.asleep;
+      row.querySelector('.size').textContent = t.asleep ? '休眠中' : t.weight || '—';
+      row.querySelector('.sleep').disabled = !t.canSleep;
+      if ($('tabs').children[i] !== row) $('tabs').insertBefore(row, $('tabs').children[i] || null);
+    });
+    $('recent').hidden = !recent.length;
+    const key = JSON.stringify(recent);
+    if ($('pages').dataset.key === key) return;
+    $('pages').dataset.key = key;
+    $('pages').replaceChildren(...recent.map((p) => {
+      const row = el('div', 'row');
+      const open = el('a', 'open');
+      open.href = p.url;
+      open.title = `${p.title}\n${p.url}`;
+      open.append(el('span', 'name', p.title), el('span', 'host', p.host));
+      row.append(open);
+      return row;
+    }));
+  }
+
+  $('go').addEventListener('submit', (e) => {
     e.preventDefault();
-    const text = document.getElementById('q').value.trim();
-    const engine = (await loaded).search;
-    if (!text || !engine || !/^https?:\/\//i.test(engine.template)) return;
-    location.href = engine.template.split('%s').join(encodeURIComponent(text));
+    send({ cmd: 'go', text: $('q').value });
   });
 
-  loaded.then((data) => {
-    if (data.search) document.getElementById('q').placeholder = `用 ${data.search.name} 搜尋網路`;
-    document.getElementById('rules').textContent = data.shieldsOn === false ? '已關閉' : data.shieldsReady ? fmt(data.rules || 0) : '準備中';
-    if ('private' in document.documentElement.dataset) return;
-    document.getElementById('sites').textContent = fmt(data.sites || 0);
-    const grid = document.getElementById('sites-grid');
-    const sites = data.topSites || [];
-    if (!sites.length) {
-      grid.outerHTML = '<div class="empty">常去的網站會出現在這裡</div>';
-      return;
-    }
-    grid.innerHTML = sites.map((s) => {
-      let host = '', origin = '';
-      try { const u = new URL(s.url); host = u.hostname.replace(/^www\./, ''); origin = u.origin; } catch (_) {}
-      const name = (s.title || host).split(/[-|–·:]/)[0].trim() || host;
-      const letter = esc((host[0] || '?').toUpperCase());
-      return `<a class="site" href="${esc(s.url)}" title="${esc(s.title)}\n${esc(s.url)}">
-        <div class="tile"><img src="${esc(origin)}/favicon.ico" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${letter}'}))"></div>
-        <div class="name">${esc(name)}</div></a>`;
-    }).join('');
-  }).catch(() => {});
-
+  // 看不到的時候不量
+  const refresh = () => { if (!document.hidden) ask({ cmd: 'weigh' }); };
+  document.addEventListener('visibilitychange', refresh);
+  setInterval(refresh, 3000);
+  refresh();
+})();
 </script>
 </body>
 </html>

@@ -166,7 +166,6 @@ impl Browser {
                 let removed = self.history.borrow_mut().remove(&msg.text);
                 if removed {
                     self.forget_closed(Some(&msg.text));
-                    self.update_newtab_data();
                 }
             }
             _ => return false,

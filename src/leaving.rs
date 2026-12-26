@@ -52,6 +52,11 @@ impl State {
         self.closing.is_some()
     }
 
+    /// 正在決定要不要離開這個網頁，還沒有結論
+    pub fn undecided(&self) -> bool {
+        self.asking() || self.closing()
+    }
+
     /// 問了還沒有回答，或在排隊等著問
     fn asking(&self) -> bool {
         self.open || self.waiting.is_some()

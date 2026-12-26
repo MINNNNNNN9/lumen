@@ -284,6 +284,8 @@ pub fn run(t: &Test) {
     assert!(ask(t, "agent", Value::Null).to_string().contains(" Chrome/"));
     assert!(!t.js(false, "navigator.userAgent").contains("Chrome/"));
 
+    t.wait("背景程式算進合計的重量", || !t.on(|_| crate::extensions::processes()).is_empty());
+
     t.step("看得到分頁，和實際的一樣");
     ask(t, "seen", Value::Null);
     visit(t, "/page?b");

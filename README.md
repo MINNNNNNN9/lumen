@@ -9,7 +9,8 @@
 - 多視窗（⌘N）與私密視窗（⇧⌘N），下次開啟時還原每個視窗的分頁
 - 分頁：釘選、靜音、複製、移到新視窗、搜尋分頁（⇧⌘A）、重新開啟已關閉的分頁（⇧⌘T）
 - 網址列建議：歷程、書籤、開著的分頁，只在本機比對；可以換搜尋引擎，或用 `g 貓` 這樣的關鍵字指定
-- 廣告阻擋：用開源的 `adblock-rust` 把 EasyList／EasyPrivacy 轉成 WebKit 內容封鎖規則，在網路層直接擋廣告與追蹤器；可以加選中文網站與干擾內容的清單
+- 重量：網址列直接顯示這一頁用了多少記憶體，按一下可以清掉用不到的部分、讓其他分頁休眠。新分頁列出每個分頁的重量和整個 Lumen 的合計（和「活動監視器」同一種算法，含 WebKit 共用的程序與擴充功能）
+- 不載入廣告：用開源的 `adblock-rust` 把 EasyList／EasyPrivacy 轉成 WebKit 內容封鎖規則，廣告與追蹤器不會下載。預設開啟，可以單獨為某個網站關掉，也可以加選中文網站與干擾內容的清單
 - Chrome 擴充功能（macOS 15.4 以上）：在 Chrome 線上應用程式商店打開想要的，按網址列上的「加到 Lumen」。安裝前會列出它能做什麼；之後自動更新，新版要更多權限時會再問一次
 - 書籤管理頁（⌥⌘B）、書籤列、匯入匯出 HTML 書籤檔（各家瀏覽器通用）
 - 歷程記錄頁（⌘Y）：搜尋、多選移除、移除整個網站、依時間清除
@@ -68,7 +69,8 @@ cargo run --features selftest   # 端對端測試：會開視窗幾分鐘，不�
 | `src/dialogs.rs` | 網頁的 `alert`／`confirm`／`prompt` 對話框，以及結束前的確認 |
 | `src/page.rs`、`src/siteprompts.rs`、`src/leaving.rs`、`src/login.rs` | 相機與麥克風權限、網頁當掉、離開前確認、HTTP 驗證 |
 | `src/navigation.rs`、`src/errorpage.rs`、`ui/error.html` | 網頁打不開時的錯誤頁 |
-| `src/memory.rs` | 記憶體節省：看每個分頁的用量，太高時請 WebKit 清理 |
+| `src/weight.rs` | 重量：網址列、新分頁的清單和變輕的選單 |
+| `src/memory.rs` | 量每個程序的用量；記憶體節省：太高時請 WebKit 清理 |
 | `src/output.rs`、`src/context_menu.rs` | 列印、另存新檔、網頁的右鍵選單 |
 | `src/downloads.rs` | 接手 WebKit 的下載：決定檔名、進度、暫停／續傳、取消 |
 | `src/selftest.rs`、`src/selftest/` | 端對端測試，每個功能一段，只在 `--features selftest` 時編譯 |
@@ -94,7 +96,8 @@ cargo run --features selftest   # 端對端測試：會開視窗幾分鐘，不�
 - 上一頁／下一頁的紀錄不會保留到下次開啟
 - 清除任何一段時間的歷程，都會清空「最近關閉的分頁」
 - 網頁開的新視窗（`window.open`、`target=_blank`）一律開成新分頁（保留 `window.opener`，登入用的彈出視窗可以和原本的網頁互傳訊息；還沒用真正的 OAuth 登入試過）
-- 廣告阻擋沒有「已擋下幾個」的計數：WebKit 不提供內容封鎖的通知
+- 重量是整個網頁程序的用量：互相開啟的同網站分頁可能共用一個程序，這時每一個都顯示同一個數字，合計只算一次。網址列每 10 秒更新一次
+- 讓分頁休眠後，切回去會重新載入，還沒送出的表單內容會消失，不會先問
 
 ## 密碼
 
