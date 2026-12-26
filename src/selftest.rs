@@ -228,6 +228,16 @@ struct Test {
     server: Server,
 }
 
+/// 視窗整個被別的程式蓋住時，WebKit 會把網頁當成看不見而停止更新，測試就等不到結果。
+/// 測試時不管有沒有被蓋住，這樣跑的時候電腦可以照常用。
+pub fn ignore_covered(webview: &objc2_web_kit::WKWebView) {
+    use objc2::{msg_send, runtime::NSObjectProtocol, sel};
+    if webview.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) {
+        // SAFETY: 確認過有這個方法，參數是 BOOL、沒有回傳值
+        let _: () = unsafe { msg_send![webview, _setWindowOcclusionDetectionEnabled: false] };
+    }
+}
+
 impl Test {
     /// 在主迴圈對作用中的視窗執行 `job`，等它的結果。
     fn on<R: Send + 'static>(&self, job: impl FnOnce(&mut Browser) -> R + Send + 'static) -> R {

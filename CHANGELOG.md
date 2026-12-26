@@ -2,6 +2,11 @@
 
 格式依 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號依 [SemVer](https://semver.org/lang/zh-TW/)。
 
+## [0.12.1] - 2026-12-27
+
+### 變更
+- 預設搜尋引擎改成 Google。已經在設定頁選過搜尋引擎的不受影響；要用 DuckDuckGo 可以在設定頁選，或在網址列打 `d 貓`。
+
 ## [0.12.0] - 2026-12-26
 
 ### 新增

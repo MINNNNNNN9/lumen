@@ -520,6 +520,8 @@ impl Factory {
             .build_as_child(&*self.window)
             .expect("無法建立分頁 WebView");
         debug_assert_eq!(private::is_private(&view.webview()), self.private.is_some());
+        #[cfg(feature = "selftest")]
+        selftest::ignore_covered(&view.webview());
         if let Some(mtm) = MainThreadMarker::new() {
             passwords::install(&view.manager(), mtm);
             internal::install(&view.manager(), mtm);
@@ -603,6 +605,8 @@ impl Browser {
         let chrome = builder
             .build_as_child(&*window)
             .expect("無法建立外框 WebView");
+        #[cfg(feature = "selftest")]
+        selftest::ignore_covered(&chrome.webview());
 
         let factory = Rc::new(Factory {
             window: window.clone(),
@@ -2392,8 +2396,8 @@ mod tests {
         assert_eq!(resolve_input("192.168.1.1/admin"), "http://192.168.1.1/admin");
         assert_eq!(resolve_input("https://a.com/x"), "https://a.com/x");
         assert_eq!(resolve_input("rust 教學"), search_url("rust 教學"));
-        assert_eq!(resolve_input("hello"), "https://duckduckgo.com/?q=hello");
-        assert_eq!(resolve_input("a b://x"), "https://duckduckgo.com/?q=a+b%3A%2F%2Fx");
+        assert_eq!(resolve_input("hello"), "https://www.google.com/search?q=hello");
+        assert_eq!(resolve_input("a b://x"), "https://www.google.com/search?q=a+b%3A%2F%2Fx");
         assert_eq!(resolve_input("g cats"), "https://www.google.com/search?q=cats");
         assert_eq!(resolve_input(""), ui::NEWTAB_URL);
     }

@@ -170,9 +170,10 @@ fn general(t: &Test) {
 fn search(t: &Test) {
     t.step("搜尋引擎：預設、關鍵字、自訂");
     let typed = |text: &'static str| t.on(move |_| resolve_input(text));
-    press(t, "engine-google");
-    t.wait("換成 Google", || typed("貓").starts_with("https://www.google.com/search?q="));
-    t.wait("網址列的提示", || t.js(true, "document.getElementById('url').placeholder").contains("Google"));
+    assert!(typed("貓").starts_with("https://www.google.com/search?q="));
+    press(t, "engine-bing");
+    t.wait("換成 Bing", || typed("貓").starts_with("https://www.bing.com/search?q="));
+    t.wait("網址列的提示", || t.js(true, "document.getElementById('url').placeholder").contains("Bing"));
     assert!(typed("d cats").starts_with("https://duckduckgo.com/"));
 
     fill(t, "custom-search", "https://example.com/沒有代換的地方");
@@ -186,7 +187,7 @@ fn search(t: &Test) {
 
     // 清掉自訂的就回到預設
     fill(t, "custom-search", "");
-    t.wait("回到預設", || typed("貓").starts_with("https://duckduckgo.com/"));
+    t.wait("回到預設", || typed("貓").starts_with("https://www.google.com/search"));
 }
 
 fn download_place(t: &Test) {

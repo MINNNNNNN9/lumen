@@ -1,6 +1,6 @@
 [package]
 name = "lumen"
-version = "0.12.0"
+version = "0.12.1"
 edition = "2024"
 description = "輕量、原生的 macOS 瀏覽器：Rust 外殼 + 系統 WebKit"
 license = "MIT OR Apache-2.0"

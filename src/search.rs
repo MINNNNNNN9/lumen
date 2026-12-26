@@ -15,8 +15,8 @@ pub struct Engine {
 /// 第一個是預設。關鍵字避開單獨一個字母（`g`、`d` 除外），因為「b 群」「c 語言」
 /// 這種開頭很常見，會被誤認成指定搜尋引擎。
 pub const ENGINES: &[Engine] = &[
-    Engine { id: "duckduckgo", name: "DuckDuckGo", keyword: "d", template: "https://duckduckgo.com/?q=%s" },
     Engine { id: "google", name: "Google", keyword: "g", template: "https://www.google.com/search?q=%s" },
+    Engine { id: "duckduckgo", name: "DuckDuckGo", keyword: "d", template: "https://duckduckgo.com/?q=%s" },
     Engine { id: "bing", name: "Bing", keyword: "bi", template: "https://www.bing.com/search?q=%s" },
     Engine { id: "startpage", name: "Startpage", keyword: "sp", template: "https://www.startpage.com/do/search?q=%s" },
 ];
@@ -209,9 +209,9 @@ mod tests {
 
     #[test]
     fn default_and_fallback_engine() {
-        for (engine, custom) in [("", ""), ("duckduckgo", ""), ("沒有這個", ""), (CUSTOM, "")] {
-            assert_eq!(config(engine, custom).name(), "DuckDuckGo");
-            assert_eq!(config(engine, custom).template(), "https://duckduckgo.com/?q=%s");
+        for (engine, custom) in [("", ""), ("google", ""), ("沒有這個", ""), (CUSTOM, "")] {
+            assert_eq!(config(engine, custom).name(), "Google");
+            assert_eq!(config(engine, custom).template(), "https://www.google.com/search?q=%s");
         }
         assert_eq!(config("google", "").template(), "https://www.google.com/search?q=%s");
         let c = config(CUSTOM, "https://a.com/?q=%s");
