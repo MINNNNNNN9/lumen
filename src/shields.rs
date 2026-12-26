@@ -4,8 +4,12 @@
 //!
 //! 流程：
 //! 1. 啟動時先從 WebKit 的規則庫查已編譯好的規則（快，不用重新轉換）。
-//! 2. 背景執行緒檢查清單是否超過 4 天、勾選的清單有沒有變；需要時才下載並轉換。
-//! 3. 轉換好的 JSON 送回主執行緒交給 WebKit 編譯，完成後套用到所有分頁。
+//! 2. 另外開一個程序（`lumen --update-filters`）檢查清單是否超過 4 天、勾選的清單有沒有變；
+//!    需要時才下載、轉換、交給 WebKit 編譯，結果放進 WebKit 的規則庫和 manifest。
+//! 3. 那個程序結束後，從規則庫載入新的規則，套用到所有分頁。
+//!
+//! 更新放在另一個程序，是因為轉換和編譯十幾萬條規則尖峰要五百多 MB，做完 WebKit 和
+//! 配置器還會留著一百多 MB 不還；程序結束就全部還給系統，瀏覽器本身不受影響。
 //!
 //! 每次編譯都用新的識別碼，全部編好、寫進 manifest 之後才刪掉舊的：中途結束或編譯失敗時，
 //! 舊的那一批仍然完整可用。
@@ -15,12 +19,13 @@ use crate::store::data_dir;
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_foundation::{NSArray, NSError, NSString};
+use objc2_foundation::{NSArray, NSDate, NSError, NSRunLoop, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -130,6 +135,82 @@ fn is_stale(fetched: u64, failed: u64, now: u64) -> bool {
     expired && now.saturating_sub(failed) >= RETRY_AFTER.as_secs()
 }
 
+const UPDATE_ARG: &str = "--update-filters";
+/// 更新用的程序結束時的代碼：有新的規則、不需要更新。其他的都是失敗，原因在標準輸出
+const EXIT_UPDATED: i32 = 0;
+const EXIT_UNCHANGED: i32 = 3;
+/// WebKit 編譯最多等這麼久
+const COMPILE_TIMEOUT: Duration = Duration::from_secs(180);
+
+impl Mode {
+    const ALL: [(Mode, &str); 3] = [(Mode::Check, "check"), (Mode::Rebuild, "rebuild"), (Mode::Force, "force")];
+
+    fn name(self) -> &'static str {
+        Self::ALL.iter().find(|(m, _)| *m == self).map_or("check", |(_, n)| n)
+    }
+}
+
+/// 開另一個程序更新規則，等它做完。在背景執行緒呼叫。回傳有沒有新的規則。
+pub fn update(mode: Mode, extras: &[String]) -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = Command::new(exe);
+    command.arg(UPDATE_ARG).arg(mode.name()).args(extras).stderr(std::process::Stdio::inherit());
+    #[cfg(feature = "selftest")]
+    if let Some(server) = TEST_SERVER.lock().unwrap().as_ref() {
+        command.env(TEST_SERVER_ENV, server);
+    }
+    let output = command.output().map_err(|e| format!("無法更新過濾規則：{e}"))?;
+    match output.status.code() {
+        Some(EXIT_UPDATED) => Ok(true),
+        Some(EXIT_UNCHANGED) => Ok(false),
+        _ => {
+            let why = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            Err(if why.is_empty() { "過濾規則更新到一半中斷了".into() } else { why })
+        }
+    }
+}
+
+/// `lumen --update-filters`：在這個程序裡更新規則。不是這個指令時回傳 None，否則回傳結束代碼。
+pub fn run_update(args: &[String]) -> Option<i32> {
+    let (first, rest) = args.get(1..)?.split_first()?;
+    if first != UPDATE_ARG {
+        return None;
+    }
+    let (name, extras) = rest.split_first()?;
+    let mode = Mode::ALL.iter().find(|(_, n)| n == name).map(|(m, _)| *m)?;
+    #[cfg(feature = "selftest")]
+    {
+        *TEST_SERVER.lock().unwrap() = std::env::var(TEST_SERVER_ENV).ok();
+    }
+    let result = refresh(mode, extras).and_then(|converted| match converted {
+        None => Ok(EXIT_UNCHANGED),
+        Some(converted) => compile_and_wait(converted).map(|()| EXIT_UPDATED),
+    });
+    Some(result.unwrap_or_else(|e| {
+        println!("{e}");
+        1
+    }))
+}
+
+fn compile_and_wait(converted: Converted) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("要在主執行緒編譯")?;
+    let result: Rc<RefCell<Option<Result<(), String>>>> = Rc::default();
+    let slot = result.clone();
+    compile(mtm, converted, move |r| *slot.borrow_mut() = Some(r));
+    let deadline = SystemTime::now() + COMPILE_TIMEOUT;
+    // 刪除舊規則也要等 WebKit 做完，太早結束會留在磁碟上
+    while result.borrow().is_none() || REMOVING.with(|r| r.get()) > 0 {
+        if SystemTime::now() > deadline {
+            break;
+        }
+        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.05));
+    }
+    result.take().unwrap_or_else(|| Err("WebKit 編譯過濾規則太久沒有回應".into()))
+}
+
+#[cfg(feature = "selftest")]
+const TEST_SERVER_ENV: &str = "LUMEN_TEST_FILTERS";
+
 /// 測試時改從本機伺服器下載清單，不連外部網路。
 #[cfg(feature = "selftest")]
 pub static TEST_SERVER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -164,14 +245,14 @@ fn download(source: &Source) -> Result<String, String> {
 }
 
 /// 轉換好、等著交給 WebKit 編譯的規則。
-pub struct Converted {
+struct Converted {
     parts: Vec<filters::Part>,
     sources: Vec<SourceState>,
 }
 
-/// 在背景執行緒呼叫。`extras` 是使用者另外勾選的清單。不需要重新編譯時回傳 `Ok(None)`。
+/// `extras` 是使用者另外勾選的清單。不需要重新編譯時回傳 `Ok(None)`。
 /// 個別清單下載失敗時改用上次的，連上次的都沒有就先不用那一份，原因記在 manifest 裡。
-pub fn refresh(mode: Mode, extras: &[String]) -> Result<Option<Converted>, String> {
+fn refresh(mode: Mode, extras: &[String]) -> Result<Option<Converted>, String> {
     let mut manifest = read_manifest();
     let wanted = filters::wanted(extras);
     let now = now_secs();
@@ -228,10 +309,14 @@ pub fn refresh(mode: Mode, extras: &[String]) -> Result<Option<Converted>, Strin
 thread_local! {
     static COMPILED: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
     static RULES: Cell<usize> = const { Cell::new(0) };
+    /// 第幾次從規則庫載入
+    static LOADS: Cell<usize> = const { Cell::new(0) };
     /// 正在更新；同時只跑一次，免得兩邊互相蓋掉
     static BUSY: Cell<bool> = const { Cell::new(false) };
     /// 更新途中又有人要求更新，做完再跑一次
     static AGAIN: Cell<Option<Mode>> = const { Cell::new(None) };
+    /// 還有幾件刪除舊規則的工作沒做完
+    static REMOVING: Cell<usize> = const { Cell::new(0) };
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -295,7 +380,7 @@ fn store(mtm: MainThreadMarker) -> Option<Retained<WKContentRuleListStore>> {
     unsafe { WKContentRuleListStore::defaultStore(mtm) }
 }
 
-/// 啟動時載入上次編譯好的規則。全部找到就呼叫 `on_done`；只要有一份找不到
+/// 啟動時、更新完之後，載入規則庫裡編譯好的規則。全部找到就呼叫 `on_done`；只要有一份找不到
 /// （例如使用者清除了網站資料），就呼叫 `on_missing` 讓外面重新編譯，
 /// 不套用不完整的規則（0.7.0 以前的規則，例外只在其中一份，缺了可能誤擋）。
 pub fn load_cached(mtm: MainThreadMarker, on_done: impl Fn() + 'static, on_missing: impl Fn() + 'static) {
@@ -305,6 +390,7 @@ pub fn load_cached(mtm: MainThreadMarker, on_done: impl Fn() + 'static, on_missi
     if ids.is_empty() {
         return;
     }
+    let batch = LOADS.with(|l| l.replace(l.get() + 1)) + 1;
     let total = ids.len();
     let pending = Rc::new(Cell::new(total));
     let found: Rc<RefCell<Vec<Retained<WKContentRuleList>>>> = Rc::default();
@@ -321,8 +407,8 @@ pub fn load_cached(mtm: MainThreadMarker, on_done: impl Fn() + 'static, on_missi
             pending.set(pending.get() - 1);
             if pending.get() == 0 {
                 if found.borrow().len() == total {
-                    // 查詢期間可能已經更新完了，不要用舊的蓋掉新的
-                    if !is_ready() {
+                    // 查詢期間可能又開始載入更新的，不要用舊的蓋掉新的
+                    if LOADS.with(|l| l.get()) == batch {
                         COMPILED.with(|c| *c.borrow_mut() = found.take());
                         RULES.with(|r| r.set(rules));
                     }
@@ -340,7 +426,7 @@ pub fn load_cached(mtm: MainThreadMarker, on_done: impl Fn() + 'static, on_missi
 
 /// 把背景轉換好的規則交給 WebKit 編譯，全部有結果後呼叫 `on_done`。
 /// 額外的清單編不起來時先不用那一份；預設清單編不起來時整批放棄，繼續用原本的。
-pub fn compile(mtm: MainThreadMarker, converted: Converted, on_done: impl Fn(Result<(), String>) + 'static) {
+fn compile(mtm: MainThreadMarker, converted: Converted, on_done: impl Fn(Result<(), String>) + 'static) {
     let Some(store) = store(mtm) else { return on_done(Err("WebKit 沒有提供規則庫".into())) };
     let batch = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let Converted { parts, sources } = converted;
@@ -381,7 +467,7 @@ struct PartResult {
     list: Result<Retained<WKContentRuleList>, String>,
 }
 
-/// 全部編譯完：換上新的一批、寫進 manifest，再刪掉規則庫裡不用的。
+/// 全部編譯完：把新的一批寫進 manifest，再刪掉規則庫裡不用的。
 fn adopt(results: Vec<PartResult>, mut sources: Vec<SourceState>) -> Result<(), String> {
     // 同一份清單拆成好幾份時，只要有一份失敗就整份清單不用，免得只擋一半卻看不出來
     let mut failed: Vec<&str> = Vec::new();
@@ -396,19 +482,18 @@ fn adopt(results: Vec<PartResult>, mut sources: Vec<SourceState>) -> Result<(), 
         }
     }
     let base_failed = failed.iter().any(|id| filters::optional(id).is_none());
-    let (ids, lists): (Vec<String>, Vec<_>) = results
+    let ids: Vec<String> = results
         .into_iter()
         .filter(|r| !base_failed && !r.sources.iter().any(|s| failed.contains(s)))
-        .filter_map(|r| Some((r.id, r.list.ok()?)))
-        .unzip();
+        .filter(|r| r.list.is_ok())
+        .map(|r| r.id)
+        .collect();
     if ids.is_empty() {
         remove_unused(&read_manifest().ids());
         return Err("WebKit 無法編譯過濾規則，繼續使用原本的".into());
     }
     let rules = sources.iter().map(|s| s.rules).sum();
-    COMPILED.with(|c| *c.borrow_mut() = lists);
-    RULES.with(|r| r.set(rules));
-    eprintln!("[shields] 已載入 {rules} 條規則（{} 份清單）", ids.len());
+    eprintln!("[shields] 已編譯 {rules} 條規則（{} 份清單）", ids.len());
     write_manifest(&Manifest { lists: ids.len(), rules, updated: now_secs(), ids: ids.clone(), sources });
     remove_unused(&ids);
     Ok(())
@@ -419,12 +504,16 @@ fn remove_unused(keep: &[String]) {
     let Some(store) = MainThreadMarker::new().and_then(store) else { return };
     let keep = keep.to_vec();
     let owner = store.clone();
+    let removing = |change: isize| REMOVING.with(|r| r.set(r.get().saturating_add_signed(change)));
+    removing(1);
     let block = RcBlock::new(move |ids: *mut NSArray<NSString>| {
+        removing(-1);
         let Some(ids) = (unsafe { ids.as_ref() }) else { return };
         for id in ids.to_vec() {
             let name = id.to_string();
             if name.starts_with(ID_PREFIX) && !keep.contains(&name) {
-                let ignore = RcBlock::new(|_: *mut NSError| {});
+                removing(1);
+                let ignore = RcBlock::new(move |_: *mut NSError| removing(-1));
                 unsafe { owner.removeContentRuleListForIdentifier_completionHandler(Some(&id), Some(&ignore)) };
             }
         }

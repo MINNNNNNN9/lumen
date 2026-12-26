@@ -2,6 +2,11 @@
 
 格式依 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號依 [SemVer](https://semver.org/lang/zh-TW/)。
 
+## [0.9.1] - 2026-12-26
+
+### 修正
+- 第一次開啟，以及每隔幾天更新廣告阻擋清單時，Lumen 本身會多用約 560 MB，做完也留著約 190 MB 不還。改由另一個程序更新，做完就結束，記憶體全部還給系統。
+
 ## [0.9.0] - 2026-12-26
 
 ### 變更

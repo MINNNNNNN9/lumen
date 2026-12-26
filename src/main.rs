@@ -101,9 +101,10 @@ enum UserEvent {
     ShowTab(u64),
     /// 分頁開始或停止播放聲音
     Audio { tab: u64 },
-    ShieldsConverted(Result<Option<shields::Converted>, String>),
-    /// WebKit 編譯完新的規則
-    ShieldsCompiled(Result<(), String>),
+    /// 更新用的程序做完了；true 表示規則庫裡有新的規則
+    ShieldsUpdated(Result<bool, String>),
+    /// 新的規則載入完了
+    ShieldsLoaded(Result<(), String>),
     ShieldsReady,
     /// WebKit 規則庫裡找不到上次編譯的規則，要強制重新下載轉換
     ShieldsMissing,
@@ -406,10 +407,7 @@ fn spawn_shields_refresh(proxy: EventLoopProxy<UserEvent>, mode: shields::Mode, 
         return;
     }
     std::thread::spawn(move || {
-        // 清單內容來自網路，轉換時萬一 panic 也要回報，否則會一直停在「更新中」
-        let result = std::panic::catch_unwind(|| shields::refresh(mode, &extras))
-            .unwrap_or_else(|_| Err("過濾規則轉換失敗".into()));
-        let _ = proxy.send_event(UserEvent::ShieldsConverted(result));
+        let _ = proxy.send_event(UserEvent::ShieldsUpdated(shields::update(mode, &extras)));
     });
 }
 
@@ -2197,7 +2195,7 @@ impl Browser {
             | UserEvent::Omnibox(_)
             | UserEvent::ShowTab(_)
             | UserEvent::Agent(_) => {}
-            UserEvent::ShieldsConverted(_) | UserEvent::ShieldsCompiled(_) | UserEvent::ShieldsMissing => {}
+            UserEvent::ShieldsUpdated(_) | UserEvent::ShieldsLoaded(_) | UserEvent::ShieldsMissing => {}
             #[cfg(feature = "selftest")]
             UserEvent::SelfTest(_) => {}
         }
@@ -2205,6 +2203,11 @@ impl Browser {
 }
 
 fn main() {
+    // 更新擋廣告規則用的程序，見 shields.rs。要在測試換掉家目錄之前：它用的是測試給的那個
+    if let Some(code) = shields::run_update(&std::env::args().collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
+
     #[cfg(feature = "selftest")]
     selftest::isolate_home();
 

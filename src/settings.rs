@@ -440,18 +440,24 @@ impl Shared {
 }
 
 impl App {
-    /// 背景執行緒轉換好了（None 是不需要更新），交給 WebKit 編譯。
-    pub(crate) fn shields_converted(&mut self, result: Result<Option<shields::Converted>, String>) {
-        let converted = match result {
-            Ok(Some(converted)) => converted,
-            Ok(None) => return self.shields_refreshed(Ok(())),
+    /// 更新用的程序做完了。有新的規則就從規則庫載入，換掉現在用的。
+    pub(crate) fn shields_updated(&mut self, result: Result<bool, String>) {
+        match result {
+            Ok(true) => {}
+            Ok(false) => return self.shields_refreshed(Ok(())),
             Err(e) => return self.shields_refreshed(Err(e)),
-        };
-        let proxy = self.shared.proxy.clone();
+        }
         let mtm = MainThreadMarker::new().expect("主執行緒");
-        shields::compile(mtm, converted, move |result| {
-            let _ = proxy.send_event(UserEvent::ShieldsCompiled(result));
-        });
+        let (done, missing) = (self.shared.proxy.clone(), self.shared.proxy.clone());
+        shields::load_cached(
+            mtm,
+            move || {
+                let _ = done.send_event(UserEvent::ShieldsLoaded(Ok(())));
+            },
+            move || {
+                let _ = missing.send_event(UserEvent::ShieldsLoaded(Err("找不到剛編譯好的過濾規則".into())));
+            },
+        );
     }
 
     /// 更新結束，不管有沒有成功；途中又改了勾選的清單就再跑一次。

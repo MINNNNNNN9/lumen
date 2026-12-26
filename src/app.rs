@@ -350,8 +350,8 @@ impl App {
             // 由 `dispatch` 處理，不會走到這裡
             UserEvent::Adopt
             | UserEvent::ShieldsReady
-            | UserEvent::ShieldsConverted(_)
-            | UserEvent::ShieldsCompiled(_)
+            | UserEvent::ShieldsUpdated(_)
+            | UserEvent::ShieldsLoaded(_)
             | UserEvent::ShieldsMissing
             | UserEvent::FindResult { .. }
             | UserEvent::FindCount { .. }
@@ -383,8 +383,8 @@ impl App {
             // 每個視窗都要處理的
             UserEvent::Adopt => self.windows.iter_mut().for_each(|w| w.handle(UserEvent::Adopt)),
             UserEvent::ShieldsReady => self.windows.iter_mut().for_each(|w| w.handle(UserEvent::ShieldsReady)),
-            UserEvent::ShieldsConverted(result) => self.shields_converted(result),
-            UserEvent::ShieldsCompiled(result) => {
+            UserEvent::ShieldsUpdated(result) => self.shields_updated(result),
+            UserEvent::ShieldsLoaded(result) => {
                 if result.is_ok() {
                     self.windows.iter_mut().for_each(|w| w.handle(UserEvent::ShieldsReady));
                 }
