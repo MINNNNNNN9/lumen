@@ -23,6 +23,7 @@ mod history;
 mod internal;
 mod leaving;
 mod login;
+mod memory;
 mod menu;
 mod navigation;
 mod netscape;
@@ -2313,6 +2314,7 @@ fn main() {
 
     let mut next_housekeeping = Instant::now() + HOUSEKEEPING;
     let mut next_shields_check = Instant::now() + SHIELDS_CHECK;
+    let mut next_memory_check = Instant::now() + memory::CHECK;
     let mut next_download_tick = Instant::now();
     event_loop.run(move |event, target, control_flow| {
         let now = Instant::now();
@@ -2324,8 +2326,12 @@ fn main() {
             app.shared.refresh_shields(shields::Mode::Check);
             next_shields_check = now + SHIELDS_CHECK;
         }
+        if now >= next_memory_check {
+            app.trim_memory();
+            next_memory_check = now + memory::CHECK;
+        }
         // 有分頁在載入時每秒確認一次狀態（停止、載入失敗都不會有事件）
-        let mut wake = next_housekeeping;
+        let mut wake = next_housekeeping.min(next_memory_check);
         if app.refresh_loading() {
             wake = wake.min(now + Duration::from_secs(1));
         }

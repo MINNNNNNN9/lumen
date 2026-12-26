@@ -17,7 +17,7 @@
 - 列印（⌘P）、另存新檔（⌘S）、儲存為 PDF
 - 網站要用相機、麥克風時先問；網頁有未儲存的內容時，離開前先確認
 - 設定頁（⌘,）：啟動、首頁、深色／淺色外觀、下載位置、清除瀏覽資料等
-- 記憶體節省：自動釋放久未使用的分頁
+- 記憶體節省：分頁用太多時請 WebKit 清掉用不到的部分，並釋放久未使用的分頁
 
 ## 建置與執行
 
@@ -66,6 +66,7 @@ cargo run --features selftest   # 端對端測試：會開視窗幾分鐘，不�
 | `src/dialogs.rs` | 網頁的 `alert`／`confirm`／`prompt` 對話框，以及結束前的確認 |
 | `src/page.rs`、`src/siteprompts.rs`、`src/leaving.rs`、`src/login.rs` | 相機與麥克風權限、網頁當掉、離開前確認、HTTP 驗證 |
 | `src/navigation.rs`、`src/errorpage.rs`、`ui/error.html` | 網頁打不開時的錯誤頁 |
+| `src/memory.rs` | 記憶體節省：看每個分頁的用量，太高時請 WebKit 清理 |
 | `src/output.rs`、`src/context_menu.rs` | 列印、另存新檔、網頁的右鍵選單 |
 | `src/downloads.rs` | 接手 WebKit 的下載：決定檔名、進度、暫停／續傳、取消 |
 | `src/selftest.rs`、`src/selftest/` | 端對端測試，每個功能一段，只在 `--features selftest` 時編譯 |

@@ -14,7 +14,7 @@ use crate::history::History;
 use crate::private::Private;
 use crate::store::{self, Bookmarks, DownloadState, Downloads, Session, Sessions, Settings, Startup};
 use crate::{
-    Browser, Factory, UserEvent, agent, bookmarks, default_browser, dialogs, downloads, host_of, is_web, menu, page, shields,
+    Browser, Factory, UserEvent, agent, bookmarks, default_browser, dialogs, downloads, host_of, is_web, memory, menu, page, shields,
     tabs, ui,
 };
 use objc2::MainThreadMarker;
@@ -196,6 +196,7 @@ pub struct App {
     agent_last_hello: Option<Instant>,
     /// agent 用 open_url 開的分頁
     agent_tabs: Vec<u64>,
+    memory: memory::Trimmer,
 }
 
 impl App {
@@ -209,6 +210,7 @@ impl App {
             windows: Vec::new(),
             agent_last_hello: None,
             agent_tabs: Vec::new(),
+            memory: Default::default(),
         };
         let mut saved = Sessions::load();
         if !restore {
@@ -591,6 +593,18 @@ impl App {
     pub fn housekeeping(&self) {
         self.save_all();
         self.windows.iter().for_each(Browser::housekeeping);
+    }
+
+    /// 有分頁用掉太多記憶體時，請 WebKit 把用不到的還給系統。
+    pub fn trim_memory(&mut self) {
+        if !self.shared.settings.borrow().memory_saver {
+            return;
+        }
+        let views = self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.view.as_ref());
+        let usage = views.filter_map(|v| memory::usage(&v.webview())).collect();
+        if self.memory.check(Instant::now(), &usage) {
+            memory::trim();
+        }
     }
 
     /// 私密視窗不進工作階段。只剩私密視窗時不動檔案，留著關掉最後一個一般視窗時存的。
