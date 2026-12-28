@@ -325,10 +325,10 @@ pub fn run_mcp_stdio() {
                 "error": { "code": -32700, "message": "Parse error" }
             })),
         };
-        if let Some(response) = response {
-            if writeln!(stdout, "{response}").and_then(|_| stdout.flush()).is_err() {
-                return;
-            }
+        if let Some(response) = response
+            && writeln!(stdout, "{response}").and_then(|_| stdout.flush()).is_err()
+        {
+            return;
         }
     }
 }
