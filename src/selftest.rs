@@ -395,7 +395,7 @@ impl Test {
     }
 
     fn run(&self) {
-        let sections: [(&str, fn(&Test)); 21] = [
+        let sections: [(&str, fn(&Test)); 22] = [
             ("downloads", Self::downloads),
             ("find_history", find_history::run),
             ("bookmarks", bookmarks::run),
@@ -406,6 +406,7 @@ impl Test {
             ("page-failures", page::failures),
             ("page-crashes", page::crashes),
             ("page-leaving", page::leaving),
+            ("quit", page::quitting),
             ("page-https", page::https),
             ("page-login", page::login),
             ("page-popups", page::popups),
@@ -449,6 +450,7 @@ impl Test {
             eprintln!("[selftest] 沒通過的段落：{}", failed.join("、"));
             std::process::exit(1);
         }
+        self.reset();
         self.quit();
         eprintln!("[selftest] 結束的流程沒有通過");
         std::process::exit(1);
@@ -551,7 +553,7 @@ impl Test {
         let answer = |code| {
             self.wait("確認視窗", || self.on(|b| b.ns_window().attachedSheet().is_some()));
             self.on(move |b| {
-                assert!(dialogs::is_open_for(|_| true) && !b.quitting.get());
+                assert!(dialogs::confirming_quit_on(b.ns_window()) && !b.quitting.get());
                 let window = b.ns_window();
                 window.endSheet_returnCode(&window.attachedSheet().unwrap(), code);
             });
@@ -561,7 +563,27 @@ impl Test {
         std::thread::sleep(Duration::from_millis(500));
         assert!(!self.on(|b| b.quitting.get()), "選了繼續下載卻結束了");
         assert_eq!(self.state("quit.bin"), Some(DownloadState::Active));
-        self.on(|b| b.request_quit());
+        self.step("暫停的下載也會中斷，讓 AppKit 真的要求結束，取消後仍可操作");
+        self.click("quit.bin", "暫停");
+        self.wait_state("quit.bin", DownloadState::Paused);
+        let system_quit = || self.on(|_| {
+            use objc2::{MainThreadMarker, msg_send, sel};
+            use objc2_app_kit::NSApplication;
+            let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+            // 等 tao 先離開這次事件回呼，才能在 AppKit 等待答案時繼續處理事件。
+            unsafe {
+                let _: () = msg_send![&*app, performSelector: sel!(terminate:),
+                    withObject: std::ptr::null::<objc2::runtime::AnyObject>(), afterDelay: 0.0f64];
+            }
+        });
+        system_quit();
+        answer(NSAlertSecondButtonReturn);
+        self.wait("取消系統結束", || !self.on(|b| b.checking_quit()));
+        assert_eq!(self.state("quit.bin"), Some(DownloadState::Paused));
+        assert!(!self.on(|b| b.quitting.get()));
+        self.step("再次要求系統結束，這次同意");
+        system_quit();
+        self.wait("系統結束前的下載提醒", || self.on(|b| dialogs::confirming_quit_on(b.ns_window())));
         println!("[selftest] 全部通過，結束 Lumen");
         answer(NSAlertFirstButtonReturn);
         // 正常的話程式在這之前就結束了（結束碼 0）

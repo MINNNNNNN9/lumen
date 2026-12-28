@@ -933,3 +933,35 @@ pub fn context_menu(t: &Test) {
     });
     t.wait_state("menu.bin", DownloadState::Done);
 }
+
+pub fn quitting(t: &Test) {
+    t.step("⌘Q 逐頁詢問，一般視窗選離開、私密視窗選留下時全部保留");
+    let first = open_unsaved(t);
+    open(t, "/page/front");
+    t.on(|b| b.handle_menu(menu::id::NEW_PRIVATE_WINDOW));
+    until("私密視窗", || t.app(|a| a.windows.len()).to_string(), || t.on(|b| b.is_private()));
+    let second = open_unsaved(t);
+    let quit = || t.on(|b| b.handle_menu(menu::id::QUIT));
+    quit();
+    until("切回有未存內容的分頁", || format!("{:?}", sheet_title(t)), || {
+        t.on(active_id) == first && sheet_title(t).is_some()
+    });
+    quit(); // 重複要求不能直接結束或多排一個問題
+    answer(t, "要離開", LEAVE);
+    answer(t, "要離開", STAY);
+    until("取消結束", || format!("{:?}", sheet_title(t)), || !t.on(|b| b.checking_quit()));
+    assert_eq!(t.app(|a| a.windows.len()), 2);
+    assert_eq!(t.on(active_id), second);
+    assert_eq!(t.js(false, "window.typed"), "true");
+    assert_eq!(t.js_in("window.typed", move |a| {
+        let w = &a.windows[0];
+        w.tabs[w.tab_index(first).unwrap()].view.as_ref().unwrap()
+    }), "true");
+
+    t.step("取消結束後，下次 ⌘Q 仍然會問");
+    quit();
+    answer(t, "要離開", STAY);
+    until("再次取消結束", || format!("{:?}", sheet_title(t)), || !t.on(|b| b.checking_quit()));
+    assert_eq!(t.on(active_id), first);
+    assert!(!t.on(|b| b.quitting.get()));
+}

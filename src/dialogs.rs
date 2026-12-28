@@ -489,14 +489,14 @@ pub fn confirming_quit_on(window: &NSWindow) -> bool {
     QUIT_OPEN.with(|q| q.get()) == window as *const NSWindow as usize
 }
 
-/// 結束前的確認。使用者選擇結束時呼叫 `quit`。已經開著就不重複開。
-pub fn confirm_quit(window: &NSWindow, downloads: usize, mtm: MainThreadMarker, quit: impl Fn() + 'static) {
+/// 結束前的確認。不論結束或繼續都回覆，系統登出也在等結果。已經開著就不重複開。
+pub fn confirm_quit(window: &NSWindow, downloads: usize, mtm: MainThreadMarker, answered: impl Fn(bool) + 'static) {
     if QUIT_OPEN.with(|q| q.get()) != 0 {
         return;
     }
     QUIT_OPEN.with(|q| q.set(window as *const NSWindow as usize));
     let alert = NSAlert::new(mtm);
-    // 登出、關機時不要擋住系統
+    // 系統要求結束時，由 applicationShouldTerminate: 等待同一個問題的答案
     alert.window().setPreventsApplicationTerminationWhenModal(false);
     alert.setMessageText(&NSString::from_str(&format!("還有 {downloads} 個檔案沒下載完，要結束 Lumen 嗎？")));
     alert.setInformativeText(&NSString::from_str("結束後這些下載會中斷，暫停中的也一樣，下次要從頭下載。"));
@@ -505,9 +505,7 @@ pub fn confirm_quit(window: &NSWindow, downloads: usize, mtm: MainThreadMarker, 
     stay.setKeyEquivalent(&NSString::from_str("\u{1b}"));
     let done = RcBlock::new(move |response: NSModalResponse| {
         QUIT_OPEN.with(|q| q.set(0));
-        if response == NSAlertFirstButtonReturn {
-            quit();
-        }
+        answered(response == NSAlertFirstButtonReturn);
     });
     alert.beginSheetModalForWindow_completionHandler(window, Some(&done));
 }

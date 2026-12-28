@@ -61,6 +61,7 @@ pub struct Shared {
     pub last_auth: Cell<Option<Instant>>,
     /// 主迴圈看到這個就結束
     pub quitting: Cell<bool>,
+    pub quit_stage: Cell<crate::quit::Stage>,
     /// 剛在哪個視窗的彈出選單選了項目，見 [`Browser::popup`]
     pub popup_from: Cell<Option<(WindowId, Instant)>>,
     /// 搬到別的視窗的分頁，現在屬於哪個視窗。網頁開新視窗時要當場知道
@@ -96,6 +97,7 @@ impl Shared {
             auth_in_flight: Cell::new(false),
             last_auth: Cell::new(None),
             quitting: Cell::new(false),
+            quit_stage: Cell::default(),
             popup_from: Cell::new(None),
             moved: RefCell::default(),
             next_id: Cell::new(1),
@@ -191,6 +193,7 @@ type ShieldsState = (bool, Vec<String>, HashMap<String, bool>);
 
 pub struct App {
     pub shared: Rc<Shared>,
+    pub quit_plan: crate::quit::Plan,
     /// 照建立順序。執行期間至少有一個：關最後一個等於結束程式
     pub windows: Vec<Browser>,
     /// 上次套用到所有分頁的廣告阻擋狀態
@@ -209,6 +212,7 @@ impl App {
         let restore = shared.settings.borrow().startup == Startup::Restore;
         let mut app = Self {
             shields: Default::default(),
+            quit_plan: Default::default(),
             bookmarks_shown: String::new(),
             shared,
             windows: Vec::new(),
@@ -261,9 +265,12 @@ impl App {
 
     pub fn close_window(&mut self, id: WindowId) {
         let Some(i) = self.window_index(id) else { return };
+        if self.shared.checking_quit() {
+            return;
+        }
         if self.windows.len() == 1 {
             // 關最後一個視窗就是結束程式。視窗留到最後，分頁才會存進工作階段
-            self.windows[i].request_quit();
+            self.begin_quit(true);
             return;
         }
         // 正在這個視窗上問要不要結束，先回答它
@@ -354,7 +361,8 @@ impl App {
             | UserEvent::DefaultBrowser(_)
             | UserEvent::DownloadFolder(_)
             | UserEvent::SettingsReply { .. }
-            | UserEvent::Quit => None,
+            | UserEvent::Quit
+            | UserEvent::QuitAnswer(..) => None,
             // 由 `dispatch` 處理，不會走到這裡
             UserEvent::Adopt
             | UserEvent::ShieldsReady
@@ -414,6 +422,8 @@ impl App {
                 let frame = self.active().frame().cascade();
                 self.open_window(target, Some(frame), private).new_tab(ui::NEWTAB_URL, true);
             }
+            UserEvent::Quit => self.begin_quit(false),
+            UserEvent::QuitAnswer(stage, yes) => self.quit_answer(stage, yes),
             UserEvent::CloseWindow(id) => self.close_window(id),
             UserEvent::MoveTabToWindow { tab } => self.move_tab_to_window(tab, target),
             UserEvent::OpenUrls(urls) => {

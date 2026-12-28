@@ -42,11 +42,31 @@ jobs:
           done
           exit $failed
       - name: 單元測試
-        run: cargo test --locked
+        run: |
+          set -o pipefail
+          cargo test --locked 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            grep -A 6 -E '^error|panicked at' "$RUNNER_TEMP/tests.log" | tail -40 | sed 's/^/::error::/'
+            exit 1
+          }
+          grep 'test result:' "$RUNNER_TEMP/tests.log" | sed 's/^/::notice::/'
       - name: 編譯測試版
-        run: cargo build --locked --features selftest
+        run: |
+          set -o pipefail
+          cargo build --locked --features selftest 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            grep -A 6 '^error' "$RUNNER_TEMP/build.log" | head -40 | sed 's/^/::error::/'
+            exit 1
+          }
       - name: 打包成 Lumen.app
         run: LUMEN_BINARY=target/debug/lumen scripts/bundle.sh
       - name: 端對端測試（真的視窗與 WebKit）
         timeout-minutes: 10
-        run: ./target/Lumen.app/Contents/MacOS/lumen
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/selftest.log"
+          ./target/Lumen.app/Contents/MacOS/lumen 2>&1 | tee "$log" || {
+            grep -A 3 -E '\[selftest\] (失敗|沒通過)|panicked at' "$log" | tail -30 | sed 's/^/::error::/'
+            tail -10 "$log" | sed 's/^/::error::/'
+            exit 1
+          }
+          # AppKit 如果略過確認直接結束，也會回傳 0。
+          grep -F '[selftest] 全部通過，結束 Lumen' "$log"
