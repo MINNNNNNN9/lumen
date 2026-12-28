@@ -521,18 +521,21 @@ impl App {
         self.agent_last_hello = Some(Instant::now());
         let front = self.normal_index();
         let reply = match req.cmd {
-            agent::Cmd::ListTabs => json!({
-                "tabs": self.windows.iter().enumerate().filter(|(_, w)| !w.is_private()).flat_map(|(n, w)| {
-                    w.tabs.iter().enumerate().map(move |(i, t)| json!({
-                        "id": t.id,
-                        "title": t.title,
-                        "url": t.url,
-                        "active": Some(n) == front && i == w.active,
-                        "loaded": t.view.is_some(),
-                        "agent_opened": self.agent_tabs.contains(&t.id),
-                    }))
-                }).collect::<Vec<_>>(),
-            }),
+            agent::Cmd::ListTabs => {
+                let agent_tabs = &self.agent_tabs;
+                json!({
+                    "tabs": self.windows.iter().enumerate().filter(|(_, w)| !w.is_private()).flat_map(|(n, w)| {
+                        w.tabs.iter().enumerate().map(move |(i, t)| json!({
+                            "id": t.id,
+                            "title": t.title,
+                            "url": t.url,
+                            "active": Some(n) == front && i == w.active,
+                            "loaded": t.view.is_some(),
+                            "agent_opened": agent_tabs.contains(&t.id),
+                        }))
+                    }).collect::<Vec<_>>(),
+                })
+            }
             agent::Cmd::OpenUrl { url } => {
                 let before: Vec<u64> = self.windows.iter().flat_map(|w| &w.tabs).map(|t| t.id).collect();
                 self.agent_tabs.retain(|id| before.contains(id));
