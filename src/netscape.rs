@@ -75,7 +75,7 @@ fn escape(text: &str) -> String {
 /// 檔案內容轉成文字。匯出檔都是 UTF-8，少數舊工具會寫成帶 BOM 的 UTF-16。
 pub fn decode(bytes: &[u8]) -> String {
     let utf16 = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|b| unit([b[0], b[1]])).collect();
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().copied().map(unit).collect();
         String::from_utf16_lossy(&units)
     };
     match bytes {

@@ -395,7 +395,8 @@ impl Test {
     }
 
     fn run(&self) {
-        let sections: [(&str, fn(&Test)); 21] = [
+        type Section = (&'static str, fn(&Test));
+        let sections: [Section; 21] = [
             ("downloads", Self::downloads),
             ("find_history", find_history::run),
             ("bookmarks", bookmarks::run),
@@ -421,7 +422,7 @@ impl Test {
         ];
         let only = std::env::var("LUMEN_SELFTEST").unwrap_or_default();
         // 要連真的商店和網站，結果會跟著它們變，所以指名才跑
-        let real: (&str, fn(&Test)) = ("real_extensions", extensions::real);
+        let real: Section = ("real_extensions", extensions::real);
         let picked = |name: &str, n: &str| n == name || name.split('-').next() == Some(n);
         // 打錯名字時不能一段都沒跑就說通過
         for n in only.split(',').filter(|n| !n.is_empty() && *n != real.0) {

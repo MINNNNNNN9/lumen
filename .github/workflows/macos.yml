@@ -4,6 +4,8 @@ name: macOS
 on:
   push:
     paths: ["src/**", "ui/**", "packaging/**", "scripts/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["src/**", "ui/**", "packaging/**", "scripts/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,12 @@ jobs:
             target
           key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - name: 工具鏈
-        run: rustup update stable --no-self-update && rustup default stable && sw_vers
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy rustfmt && sw_vers
+      - name: 靜態檢查（clippy）
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: 格式檢查（rustfmt）
+        continue-on-error: true
+        run: cargo fmt --check
       # 清單是別人的網站，斷線或搬家不代表我們的程式有錯，所以只提醒
       - name: 過濾清單的網址還能用
         continue-on-error: true

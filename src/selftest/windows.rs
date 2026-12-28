@@ -294,14 +294,19 @@ pub fn private(t: &Test) {
     let hidden = on(t, secret, |b| b.tabs[b.active].id);
     let tabs = ask_agent(t, agent::Cmd::ListTabs).to_string();
     assert!(tabs.contains("window=normal") && !tabs.contains("hush-hush"), "{tabs}");
-    let read = ask_agent(t, agent::Cmd::ReadPage { tab: Some(hidden), max_chars: 100 });
+    let read = ask_agent(t, agent::Cmd::ReadPage { tab: Some(hidden), max_chars: 100, offset: 0 });
     assert!(read["error"].is_string(), "{read}");
+    assert!(ask_agent(t, agent::Cmd::CloseTab { tab: hidden })["error"].is_string());
     // 私密視窗在最前面時，agent 的指令一樣只對一般視窗有效
     t.app(move |a| a.focused(secret));
     let link = t.server.url("/page?from=agent");
-    ask_agent(t, agent::Cmd::OpenUrl { url: link.clone() });
+    let opened = ask_agent(t, agent::Cmd::OpenUrl { url: link.clone() });
     assert!(urls(t, first).contains(&link));
     assert!(!urls(t, secret).contains(&link));
+    let opened_id = opened["tab"].as_u64().unwrap();
+    let closed = ask_agent(t, agent::Cmd::CloseTab { tab: opened_id });
+    assert_eq!(closed["closed"], opened_id, "{closed}");
+    assert!(!urls(t, first).contains(&link));
 
     t.step("關掉的私密分頁不能重新開啟");
     let before = urls(t, secret).len();
