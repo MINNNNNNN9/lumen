@@ -2113,7 +2113,12 @@ impl Browser {
                 self.tabs[i].title = title.clone();
                 let url = self.tabs[i].url.clone();
                 if !self.is_private() && !self.tabs[i].page.failed {
-                    self.history.borrow_mut().set_title(&url, &title);
+                    if !self.tabs[i].loading && is_web(&url) && self.tabs[i].visited != url {
+                        self.tabs[i].visited = url.clone();
+                        self.history.borrow_mut().record(&url, &title, false);
+                    } else {
+                        self.history.borrow_mut().set_title(&url, &title);
+                    }
                 }
                 self.sync();
             }

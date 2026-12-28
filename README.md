@@ -92,7 +92,7 @@ cargo run --features selftest   # 端對端測試：會開視窗幾分鐘，不�
 - 沒有阻擋彈出視窗；`mailto:` 之類的連結不會交給別的 App，只顯示提示
 - 不支援要用憑證登入的網站
 - 尋找的個數是 Lumen 自己數的（WebKit 只回報有沒有找到）：別的網站的 iframe 裡的不算進去，不確定是第幾個時不顯示
-- 不重新載入就換頁的網站（單頁應用程式），歷程只記第一次載入的那一頁
+- 不重新載入就換頁的網站（單頁應用程式），會在標題變更時補記新網址到歷程；若網址改變但標題未變動則不另外紀錄
 - 上一頁／下一頁的紀錄不會保留到下次開啟
 - 清除任何一段時間的歷程，都會清空「最近關閉的分頁」
 - 網頁開的新視窗（`window.open`、`target=_blank`）一律開成新分頁（保留 `window.opener`，登入用的彈出視窗可以和原本的網頁互傳訊息；還沒用真正的 OAuth 登入試過）
@@ -119,7 +119,7 @@ lumen --import-passwords ~/Downloads/密碼.csv
 claude mcp add lumen -- /path/to/lumen/target/release/lumen --mcp
 ```
 
-工具有三個：`list_tabs`、`read_page`、`open_url`。agent 讀得到你已登入網站的頁面文字，也可能被網頁上的文字誤導，所以不用時請把開關關掉。
+工具有四個：`list_tabs`、`read_page`（支援 `offset` 與 `max_chars` 分段讀取長文）、`open_url`、`close_tab`（僅能關閉 agent 自行開啟的分頁）。agent 讀得到你已登入網站的頁面文字，也可能被網頁上的文字誤導，所以不用時請把開關關掉。
 
 ## 授權
 
