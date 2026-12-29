@@ -25,6 +25,11 @@ use std::time::Duration;
 
 pub const MAX_CHARS_DEFAULT: usize = 20_000;
 pub const MAX_CHARS_LIMIT: usize = 200_000;
+pub const SLOW_RESOURCE_MS_DEFAULT: u64 = 1_000;
+pub const SLOW_RESOURCE_MS_MIN: u64 = 50;
+pub const SLOW_RESOURCE_MS_MAX: u64 = 60_000;
+pub const MAX_DIAGNOSTIC_ITEMS_DEFAULT: usize = 30;
+pub const MAX_DIAGNOSTIC_ITEMS_LIMIT: usize = 100;
 /// 單行請求上限，防止連上來的程式塞爆記憶體
 const MAX_LINE: u64 = 64 * 1024;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -41,6 +46,7 @@ pub fn socket_path() -> PathBuf {
 pub enum Cmd {
     ListTabs,
     ReadPage { tab: Option<u64>, max_chars: usize, offset: usize },
+    ReadDiagnostics { tab: Option<u64>, slow_ms: u64, max_items: usize },
     OpenUrl { url: String },
     CloseTab { tab: u64 },
 }
@@ -66,6 +72,24 @@ fn parse(v: &Value) -> Result<Cmd, String> {
             offset: match v.get("offset") {
                 None | Some(Value::Null) => 0,
                 Some(o) => o.as_u64().ok_or("offset 必須是非負整數")? as usize,
+            },
+        }),
+        "read_diagnostics" => Ok(Cmd::ReadDiagnostics {
+            tab: match v.get("tab") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(t.as_u64().ok_or("tab 必須是 list_tabs 給的整數 id")?),
+            },
+            slow_ms: match v.get("slow_ms") {
+                None | Some(Value::Null) => SLOW_RESOURCE_MS_DEFAULT,
+                Some(ms) => ms
+                    .as_u64()
+                    .ok_or("slow_ms 必須是非負整數（毫秒）")?
+                    .clamp(SLOW_RESOURCE_MS_MIN, SLOW_RESOURCE_MS_MAX),
+            },
+            max_items: match v.get("max_items") {
+                None | Some(Value::Null) => MAX_DIAGNOSTIC_ITEMS_DEFAULT,
+                Some(n) => (n.as_u64().ok_or("max_items 必須是正整數")? as usize)
+                    .clamp(1, MAX_DIAGNOSTIC_ITEMS_LIMIT),
             },
         }),
         "open_url" => {
@@ -215,6 +239,116 @@ pub fn read_text(webview: &WKWebView, max_chars: usize, offset: usize, mtm: Main
     }
 }
 
+/// 在隔離的 JavaScript 環境裡擷取頁面健康與資源載入診斷資訊（破圖、慢速／失敗資源、排版溢位與載入耗時）。
+/// 純唯讀且不存取任何表單輸入或密碼欄位。
+pub fn read_diagnostics(
+    webview: &WKWebView,
+    slow_ms: u64,
+    max_items: usize,
+    mtm: MainThreadMarker,
+    done: impl Fn(Value) + 'static,
+) {
+    let js = diagnostics_script(slow_ms, max_items);
+    let handler = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+        let text = if error.is_null() {
+            unsafe { value.as_ref() }
+                .and_then(|v| v.downcast_ref::<NSString>())
+                .map(|s| s.to_string())
+        } else {
+            None
+        };
+        let reply = text
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| json!({ "error": "讀不到頁面診斷資訊（可能還在載入）" }));
+        done(reply);
+    });
+    unsafe {
+        let world = WKContentWorld::worldWithName(&NSString::from_str("lumen-agent"), mtm);
+        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&js),
+            None,
+            &world,
+            Some(&handler),
+        );
+    }
+}
+
+fn diagnostics_script(slow_ms: u64, max_items: usize) -> String {
+    format!(
+        r#"(() => {{
+            const imgs = Array.from(document.querySelectorAll('img'));
+            const broken = [];
+            let brokenCount = 0;
+            let missingAltCount = 0;
+            for (const img of imgs) {{
+                const alt = img.getAttribute('alt');
+                if (alt === null || alt.trim() === '') missingAltCount++;
+                if (img.complete && img.naturalWidth === 0) {{
+                    brokenCount++;
+                    if (broken.length < {max_items}) {{
+                        broken.push({{
+                            src: String(img.currentSrc || img.getAttribute('src') || '').slice(0, 240).toWellFormed(),
+                            alt: String(alt || '').slice(0, 80).toWellFormed()
+                        }});
+                    }}
+                }}
+            }}
+            const resEntries = (typeof performance !== 'undefined' && performance.getEntriesByType) ? performance.getEntriesByType('resource') : [];
+            const slowOrFailed = [];
+            let slowOrFailedCount = 0;
+            for (const r of resEntries) {{
+                const status = typeof r.responseStatus === 'number' ? r.responseStatus : null;
+                const dur = Math.round(r.duration || 0);
+                const failed = status !== null && status >= 400;
+                if (failed || dur >= {slow_ms}) {{
+                    slowOrFailedCount++;
+                    if (slowOrFailed.length < {max_items}) {{
+                        const item = {{
+                            name: String(r.name || '').slice(0, 240).toWellFormed(),
+                            initiator_type: String(r.initiatorType || ''),
+                            duration_ms: dur,
+                            transfer_size: Math.round(r.transferSize || 0)
+                        }};
+                        if (status !== null) item.response_status = status;
+                        slowOrFailed.push(item);
+                    }}
+                }}
+            }}
+            const nav = (typeof performance !== 'undefined' && performance.getEntriesByType) ? performance.getEntriesByType('navigation')[0] : null;
+            const docEl = document.documentElement;
+            const vw = window.innerWidth || 0;
+            const sw = docEl ? (docEl.scrollWidth || 0) : 0;
+            return JSON.stringify({{
+                title: String(document.title || '').toWellFormed(),
+                url: location.href,
+                ready_state: String(document.readyState || ''),
+                viewport: {{
+                    width: vw,
+                    height: window.innerHeight || 0,
+                    scroll_width: sw,
+                    scroll_height: docEl ? (docEl.scrollHeight || 0) : 0,
+                    horizontal_overflow: sw > vw + 1,
+                    dpr: window.devicePixelRatio || 1
+                }},
+                timing: {{
+                    dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd || 0) : null,
+                    load_event_ms: nav ? Math.round(nav.loadEventEnd || 0) : null
+                }},
+                summary: {{
+                    resource_count: resEntries.length,
+                    broken_image_count: brokenCount,
+                    missing_alt_count: missingAltCount,
+                    h1_count: document.querySelectorAll('h1').length,
+                    slow_or_failed_count: slowOrFailedCount
+                }},
+                broken_images: broken,
+                slow_or_failed_resources: slowOrFailed
+            }});
+        }})()"#
+    )
+}
+
 // ---------- `lumen --mcp`：stdio MCP 伺服器 ----------
 
 fn call_lumen(request: &Value) -> Result<Value, String> {
@@ -247,6 +381,18 @@ fn tools() -> Value {
                     "tab": { "type": "integer", "description": "Tab id from list_tabs. Omit for the active tab." },
                     "max_chars": { "type": "integer", "description": format!("Maximum characters of text to return (default {MAX_CHARS_DEFAULT}, max {MAX_CHARS_LIMIT}).") },
                     "offset": { "type": "integer", "description": "Starting character offset for reading long pages in chunks (default 0)." }
+                }
+            }
+        },
+        {
+            "name": "read_diagnostics",
+            "description": "Return read-only frontend diagnostics for a tab (active tab if omitted): viewport and horizontal overflow check, navigation timing, broken images, missing-alt count, and slow or HTTP >= 400 resources. Never reads input values or passwords.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "tab": { "type": "integer", "description": "Tab id from list_tabs. Omit for the active tab." },
+                    "slow_ms": { "type": "integer", "description": format!("Threshold in milliseconds for reporting slow resources (default {SLOW_RESOURCE_MS_DEFAULT}, range {SLOW_RESOURCE_MS_MIN}-{SLOW_RESOURCE_MS_MAX}).") },
+                    "max_items": { "type": "integer", "description": format!("Maximum items per diagnostic list (default {MAX_DIAGNOSTIC_ITEMS_DEFAULT}, max {MAX_DIAGNOSTIC_ITEMS_LIMIT}).") }
                 }
             }
         },
@@ -291,7 +437,7 @@ fn handle_rpc(msg: &Value) -> Option<Value> {
             if !request.is_object() {
                 request = json!({});
             }
-            let result = if matches!(name, "list_tabs" | "read_page" | "open_url" | "close_tab") {
+            let result = if matches!(name, "list_tabs" | "read_page" | "read_diagnostics" | "open_url" | "close_tab") {
                 request["cmd"] = json!(name);
                 call_lumen(&request)
             } else {
@@ -360,6 +506,37 @@ mod tests {
     }
 
     #[test]
+    fn read_diagnostics_clamps_thresholds_and_validates_types() {
+        let Ok(Cmd::ReadDiagnostics { tab, slow_ms, max_items }) =
+            parse(&json!({ "cmd": "read_diagnostics", "slow_ms": 5u64, "max_items": 999u64 }))
+        else {
+            panic!()
+        };
+        assert_eq!(tab, None);
+        assert_eq!(slow_ms, SLOW_RESOURCE_MS_MIN);
+        assert_eq!(max_items, MAX_DIAGNOSTIC_ITEMS_LIMIT);
+
+        let Ok(Cmd::ReadDiagnostics { tab, slow_ms, max_items }) =
+            parse(&json!({ "cmd": "read_diagnostics", "tab": 7u64 }))
+        else {
+            panic!()
+        };
+        assert_eq!(tab, Some(7));
+        assert_eq!(slow_ms, SLOW_RESOURCE_MS_DEFAULT);
+        assert_eq!(max_items, MAX_DIAGNOSTIC_ITEMS_DEFAULT);
+
+        for bad in [json!("7"), json!(-1)] {
+            assert!(parse(&json!({ "cmd": "read_diagnostics", "tab": bad })).is_err());
+            assert!(parse(&json!({ "cmd": "read_diagnostics", "slow_ms": bad })).is_err());
+            assert!(parse(&json!({ "cmd": "read_diagnostics", "max_items": bad })).is_err());
+        }
+
+        let js = diagnostics_script(750, 25);
+        assert!(js.contains("dur >= 750"));
+        assert!(js.contains("broken.length < 25"));
+    }
+
+    #[test]
     fn close_tab_requires_integer_tab_id() {
         assert!(matches!(parse(&json!({ "cmd": "close_tab", "tab": 42 })), Ok(Cmd::CloseTab { tab: 42 })));
         for bad in [json!({ "cmd": "close_tab" }), json!({ "cmd": "close_tab", "tab": "42" }), json!({ "cmd": "close_tab", "tab": -1 })] {
@@ -375,6 +552,6 @@ mod tests {
         assert_eq!(odd["result"]["protocolVersion"], "2025-06-18");
         assert!(handle_rpc(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         let list = handle_rpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 5);
     }
 }
