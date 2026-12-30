@@ -34,6 +34,7 @@ mod page;
 mod panels;
 mod passwords;
 mod private;
+mod quit;
 mod search;
 #[cfg(feature = "selftest")]
 mod selftest;
@@ -135,8 +136,9 @@ enum UserEvent {
     DialogsBlocked { tab: u64 },
     /// 網頁要用相機、開始使用相機等等，見 page.rs
     Page(page::Event),
-    /// 使用者確認要結束（還有下載在進行時會先問）
+    /// 結束整個程式，由 App 逐一確認各視窗的分頁與下載
     Quit,
+    QuitAnswer(quit::Stage, bool),
     /// 書籤的表單、面板有了結果
     Bookmark { window: WindowId, event: bookmarks::Event },
     /// 系統回覆能不能把 Lumen 設成預設瀏覽器
@@ -835,7 +837,7 @@ impl Browser {
     }
 
     fn close_tab(&mut self, idx: usize) {
-        if idx >= self.tabs.len() {
+        if self.checking_quit() || idx >= self.tabs.len() {
             return;
         }
         // 還有別的視窗時，關掉最後一個分頁就是關掉這個視窗
@@ -872,7 +874,7 @@ impl Browser {
     fn detach_tab(&mut self, id: u64) -> Option<(Tab, Option<PendingSave>)> {
         let idx = self.tab_index(id)?;
         // 視窗不能沒有分頁；只有一個分頁時搬出去也沒有意義
-        if self.tabs.len() == 1 {
+        if self.checking_quit() || self.tabs.len() == 1 {
             return None;
         }
         self.cancel_leaving(idx);
@@ -1684,24 +1686,8 @@ impl Browser {
         }
     }
 
-    /// 使用者要結束（⌘Q、選單、關視窗）。還有下載沒完成就先問。
-    fn request_quit(&mut self) {
-        // 詢問儲存位置的面板開著時，確認視窗會排在它後面，看起來就像按了沒反應
-        downloads::dismiss_asking();
-        let open = self.downloads.borrow().items.iter().filter(|d| d.state.is_open()).count();
-        let (true, Some(mtm)) = (open > 0, MainThreadMarker::new()) else {
-            self.quitting.set(true);
-            return;
-        };
-        // 網頁的對話框開著時，確認視窗會排在它後面，等於網頁能擋住結束，所以先收掉
-        if let Some(view) = self.active_view() {
-            dialogs::close_for(Retained::as_ptr(&view.webview()) as usize, self.ns_window());
-        }
-        bookmark_dialogs::cancel(self.ns_window());
-        let proxy = self.proxy.clone();
-        dialogs::confirm_quit(self.ns_window(), open, mtm, move || {
-            let _ = proxy.send_event(UserEvent::Quit);
-        });
+    fn request_quit(&self) {
+        let _ = self.proxy.send_event(UserEvent::Quit);
     }
 
     // ---------- AI agent 橋接 ----------
@@ -2191,7 +2177,6 @@ impl Browser {
             UserEvent::Page(event) => self.handle_page(event),
             UserEvent::Download(event) => self.handle_download(event),
             UserEvent::Bookmark { event, .. } => self.handle_bookmark_event(event),
-            UserEvent::Quit => self.quitting.set(true),
             UserEvent::DefaultBrowser(Ok(())) => {
                 self.toast("Lumen 現在是預設瀏覽器", None);
                 self.refresh_settings_page();
@@ -2200,7 +2185,9 @@ impl Browser {
             UserEvent::DownloadFolder(path) => self.set_download_folder(Some(path)),
             UserEvent::SettingsReply { id, extra } => self.reply_settings(id, Ok(extra)),
             // App 自己處理，不會送到視窗
-            UserEvent::NewWindow { .. }
+            UserEvent::Quit
+            | UserEvent::QuitAnswer(..)
+            | UserEvent::NewWindow { .. }
             | UserEvent::CloseWindow(_)
             | UserEvent::MoveTabToWindow { .. }
             | UserEvent::OpenUrls(_)
@@ -2306,6 +2293,7 @@ fn main() {
     extensions::init(proxy.clone(), mtm);
     let installed = extensions::State::start(mtm);
     let shared = Shared::new(proxy.clone(), user_agent, app_menu, settings, saved_downloads, installed);
+    quit::install(&shared, mtm);
     let mut app = App::new(&event_loop, shared, &urls);
     if agent_bridge {
         app.active().set_agent_bridge(true);

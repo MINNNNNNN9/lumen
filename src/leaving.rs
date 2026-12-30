@@ -2,8 +2,9 @@
 //! 呼叫 `window.close()`。
 //!
 //! 使用者一定走得掉：對話框永遠有「離開」，第二次起可以勾「不要再問」，網頁太忙或沒有反應時
-//! 最多等 [`CLOSE_GRACE`]，再按一次 ⌘W 就直接關掉。結束 Lumen（⌘Q、登出）不經過這裡，不會被網頁擋住。
+//! 最多等 [`CLOSE_GRACE`]，再按一次 ⌘W 就直接關掉。結束整個程式時由 quit.rs 逐一詢問，不當場關分頁。
 
+use crate::quit::Stage;
 use crate::dialogs::{self, Reply};
 use crate::page::{self, ESC, Event, Source, What, text};
 use crate::{Browser, output, siteprompts};
@@ -80,6 +81,9 @@ impl Browser {
     /// 使用者要關分頁（⌘W、分頁上的叉叉、右鍵選單）。網頁有還沒儲存的內容時會先問；
     /// `close_tab` 則是直接關掉，不問。
     pub fn request_close(&mut self, idx: usize) {
+        if self.checking_quit() {
+            return;
+        }
         let Some(tab) = self.tabs.get(idx) else { return };
         // 已經在問了，讓使用者回答，不要因為多按了一次就丟掉內容
         if tab.page.leaving.asking() {
@@ -94,6 +98,9 @@ impl Browser {
     /// 使用者要關整個視窗。回傳 true 表示現在就可以關；false 表示有網頁要問，都同意之後會送出
     /// `CloseWindow`。
     pub fn may_close_window(&mut self) -> bool {
+        if self.checking_quit() {
+            return false;
+        }
         if self.tabs.iter().any(|t| t.page.leaving.asking()) {
             self.ask_next();
             return false;
@@ -111,7 +118,7 @@ impl Browser {
     }
 
     /// 問網頁能不能關。回傳 true 表示不用等；false 的話，之後會走到 `agreed` 或 `stayed`。
-    fn may_close(&mut self, idx: usize) -> bool {
+    pub(crate) fn may_close(&mut self, idx: usize) -> bool {
         let tab = &mut self.tabs[idx];
         let webview = tab.view.as_ref().map(|v| v.webview()).filter(|w| w.respondsToSelector(sel!(_tryClose)));
         let Some(webview) = webview.filter(|_| !tab.page.leaving.quietly) else { return true };
@@ -126,7 +133,10 @@ impl Browser {
         let leaving = &mut self.tabs[idx].page.leaving;
         leaving.closing = None;
         leaving.settled = Some(Instant::now());
-        if !self.leaving.closing {
+        let stage = Stage::Page(self.tabs[idx].id);
+        if self.quit_stage.get() == stage {
+            let _ = self.proxy.send_event(crate::UserEvent::QuitAnswer(stage, true));
+        } else if !self.leaving.closing {
             self.close_tab(idx);
         } else if !self.tabs.iter().any(|t| t.page.leaving.closing()) {
             self.leaving.closing = false;
@@ -137,6 +147,10 @@ impl Browser {
     /// 使用者要留在這個網頁。如果是要關整個視窗，就整個不關了。
     fn stayed(&mut self, idx: usize) {
         self.cancel_leaving(idx);
+        let stage = Stage::Page(self.tabs[idx].id);
+        if self.quit_stage.get() == stage {
+            let _ = self.proxy.send_event(crate::UserEvent::QuitAnswer(stage, false));
+        }
         if std::mem::take(&mut self.leaving.closing) {
             (0..self.tabs.len()).for_each(|i| self.cancel_leaving(i));
         }
@@ -170,6 +184,9 @@ impl Browser {
         if self.tabs.iter().any(|t| t.page.leaving.open) {
             self.tabs[idx].page.leaving.waiting = Some(id);
             return;
+        }
+        if self.quit_stage.get() == Stage::Page(self.tabs[idx].id) {
+            self.focus_for_quit();
         }
         if idx != self.active {
             self.select(idx);

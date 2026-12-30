@@ -1,6 +1,6 @@
 [package]
 name = "lumen"
-version = "0.12.1"
+version = "0.12.2"
 edition = "2024"
 description = "輕量、原生的 macOS 瀏覽器：Rust 外殼 + 系統 WebKit"
 license = "MIT OR Apache-2.0"
@@ -21,6 +21,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-local-authentication = { version = "0.3", features = ["block2", "LAContext", "LAError"] }
 security-framework = "3"
 block2 = "0.6"
+dispatch2 = "0.3"
 ureq = "3"
 ring = "0.17"
 flate2 = "1"
