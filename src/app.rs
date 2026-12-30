@@ -606,6 +606,32 @@ impl App {
                     json!({ "dry_run": false, "closed_count": matched.len(), "closed": matched })
                 }
             }
+                        agent::Cmd::ReadDiagnostics { tab, slow_ms, max_items } => {
+                let found = match tab {
+                    Some(id) => {
+                        let mut normal = self.windows.iter().enumerate().filter(|(_, w)| !w.is_private());
+                        normal.find_map(|(n, w)| Some((n, w.tab_index(id)?)))
+                    }
+                    None => front.map(|n| (n, self.windows[n].active)),
+                };
+                let Some((browser, idx)) = found.map(|(n, idx)| (&mut self.windows[n], idx)) else {
+                    let _ = req.reply.send(json!({ "error": "找不到這個分頁，請先用 list_tabs" }));
+                    return;
+                };
+                if !is_web(&browser.tabs[idx].url) {
+                    json!({ "error": "這個分頁不是網頁（Lumen 內部頁面）" })
+                } else if browser.tabs[idx].view.is_none() {
+                    browser.ensure_view(idx);
+                    json!({ "error": "分頁原本在休眠，已開始重新載入，請幾秒後再讀一次" })
+                } else {
+                    let (Some(view), Some(mtm)) = (browser.tabs[idx].view.as_ref(), MainThreadMarker::new()) else { return };
+                    let reply = req.reply;
+                    agent::read_diagnostics(&view.webview(), slow_ms, max_items, mtm, move |value| {
+                        let _ = reply.send(value);
+                    });
+                    return;
+                }
+            }
             agent::Cmd::ReadSnapshot { tab, max_items } => {
                 let found = match tab {
                     Some(id) => {
