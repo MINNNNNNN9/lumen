@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag（例如 v0.12.2）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-release-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: 工具鏈
+        run: rustup update stable --no-self-update && rustup default stable && sw_vers
+      - name: 單元測試
+        run: cargo test --locked
+      - name: 編譯 Release 版本
+        run: cargo build --release --locked
+      - name: 打包 Lumen.app 並產生校驗碼
+        id: bundle
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          ARCH="$(uname -m)"
+          ARCHIVE="Lumen-${TAG}-macos-${ARCH}.zip"
+          LUMEN_BINARY=target/release/lumen scripts/bundle.sh
+          ditto -c -k --sequesterRsrc --keepParent target/Lumen.app "$ARCHIVE"
+          shasum -a 256 "$ARCHIVE" > "${ARCHIVE}.sha256"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "checksum=${ARCHIVE}.sha256" >> "$GITHUB_OUTPUT"
+      - name: 發布 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.bundle.outputs.tag }}"
+          ARCHIVE="${{ steps.bundle.outputs.archive }}"
+          CHECKSUM="${{ steps.bundle.outputs.checksum }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARCHIVE" "$CHECKSUM" --clobber
+          else
+            gh release create "$TAG" "$ARCHIVE" "$CHECKSUM" \
+              --title "Lumen $TAG" \
+              --generate-notes
+          fi

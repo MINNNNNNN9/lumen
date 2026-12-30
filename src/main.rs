@@ -1174,10 +1174,12 @@ impl Browser {
                 let tab = self.tabs[i].id;
                 // 同一次送出常會觸發好幾次（submit、Enter、click），內容一樣就不重複問；
                 // 這個判斷要在讀鑰匙圈之前，免得一直跳授權視窗
-                if let Some(p) = &self.pending_save {
-                    if p.host == host && p.account == account && p.password == password {
-                        return;
-                    }
+                if let Some(p) = &self.pending_save
+                    && p.host == host
+                    && p.account == account
+                    && p.password == password
+                {
+                    return;
                 }
                 if self.dismissed == Some((tab, host.clone(), account.clone(), hash(&password))) {
                     return;
@@ -1203,10 +1205,10 @@ impl Browser {
         let _ = self.chrome.evaluate_script_with_callback(
             "window.lumen ? lumen.anchor('key') : null",
             move |result| {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&result) {
-                    if let (Some(x), Some(y)) = (v["x"].as_f64(), v["y"].as_f64()) {
-                        let _ = proxy.send_event(UserEvent::SavePromptAt { tab, x, y });
-                    }
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&result)
+                    && let (Some(x), Some(y)) = (v["x"].as_f64(), v["y"].as_f64())
+                {
+                    let _ = proxy.send_event(UserEvent::SavePromptAt { tab, x, y });
                 }
             },
         );
@@ -2099,7 +2101,12 @@ impl Browser {
                 self.tabs[i].title = title.clone();
                 let url = self.tabs[i].url.clone();
                 if !self.is_private() && !self.tabs[i].page.failed {
-                    self.history.borrow_mut().set_title(&url, &title);
+                    if !self.tabs[i].loading && is_web(&url) && self.tabs[i].visited != url {
+                        self.tabs[i].visited = url.clone();
+                        self.history.borrow_mut().record(&url, &title, false);
+                    } else {
+                        self.history.borrow_mut().set_title(&url, &title);
+                    }
                 }
                 self.sync();
             }

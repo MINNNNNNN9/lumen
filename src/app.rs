@@ -531,17 +531,21 @@ impl App {
         self.agent_last_hello = Some(Instant::now());
         let front = self.normal_index();
         let reply = match req.cmd {
-            agent::Cmd::ListTabs => json!({
-                "tabs": self.windows.iter().enumerate().filter(|(_, w)| !w.is_private()).flat_map(|(n, w)| {
-                    w.tabs.iter().enumerate().map(move |(i, t)| json!({
-                        "id": t.id,
-                        "title": t.title,
-                        "url": t.url,
-                        "active": Some(n) == front && i == w.active,
-                        "loaded": t.view.is_some(),
-                    }))
-                }).collect::<Vec<_>>(),
-            }),
+            agent::Cmd::ListTabs => {
+                let agent_tabs = &self.agent_tabs;
+                json!({
+                    "tabs": self.windows.iter().enumerate().filter(|(_, w)| !w.is_private()).flat_map(|(n, w)| {
+                        w.tabs.iter().enumerate().map(move |(i, t)| json!({
+                            "id": t.id,
+                            "title": t.title,
+                            "url": t.url,
+                            "active": Some(n) == front && i == w.active,
+                            "loaded": t.view.is_some(),
+                            "agent_opened": agent_tabs.contains(&t.id),
+                        }))
+                    }).collect::<Vec<_>>(),
+                })
+            }
             agent::Cmd::OpenUrl { url } => {
                 let before: Vec<u64> = self.windows.iter().flat_map(|w| &w.tabs).map(|t| t.id).collect();
                 self.agent_tabs.retain(|id| before.contains(id));
@@ -564,7 +568,55 @@ impl App {
                     }
                 }
             }
-            agent::Cmd::ReadPage { tab, max_chars } => {
+            agent::Cmd::CloseTab { tab } => {
+                let existing: Vec<u64> = self.windows.iter().flat_map(|w| &w.tabs).map(|t| t.id).collect();
+                self.agent_tabs.retain(|id| existing.contains(id));
+                if !self.agent_tabs.contains(&tab) {
+                    json!({ "error": "只能關閉 AI agent 透過 open_url 開啟的分頁" })
+                } else {
+                    let found = self
+                        .windows
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, w)| !w.is_private())
+                        .find_map(|(n, w)| Some((n, w.tab_index(tab)?)));
+                    self.agent_tabs.retain(|&id| id != tab);
+                    match found {
+                        Some((n, idx)) => {
+                            self.windows[n].close_tab(idx);
+                            json!({ "closed": tab })
+                        }
+                        None => json!({ "error": "找不到這個分頁，可能已經關閉" }),
+                    }
+                }
+            }
+            agent::Cmd::CloseLocalhostTabs { dry_run } => {
+                let mut targets: Vec<(usize, usize, u64, String, String)> = Vec::new();
+                for (n, w) in self.windows.iter().enumerate() {
+                    if w.is_private() {
+                        continue;
+                    }
+                    for (idx, t) in w.tabs.iter().enumerate() {
+                        if agent::is_localhost_url(&t.url) {
+                            targets.push((n, idx, t.id, t.title.clone(), t.url.clone()));
+                        }
+                    }
+                }
+                let matched: Vec<serde_json::Value> = targets
+                    .iter()
+                    .map(|(_, _, id, title, url)| json!({ "id": id, "title": title, "url": url }))
+                    .collect();
+                if dry_run {
+                    json!({ "dry_run": true, "count": matched.len(), "tabs": matched })
+                } else {
+                    for &(n, idx, id, _, _) in targets.iter().rev() {
+                        self.agent_tabs.retain(|&aid| aid != id);
+                        self.windows[n].close_tab(idx);
+                    }
+                    json!({ "dry_run": false, "closed_count": matched.len(), "closed": matched })
+                }
+            }
+            agent::Cmd::ReadSnapshot { tab, max_items } => {
                 let found = match tab {
                     Some(id) => {
                         let mut normal = self.windows.iter().enumerate().filter(|(_, w)| !w.is_private());
@@ -584,7 +636,33 @@ impl App {
                 } else {
                     let (Some(view), Some(mtm)) = (browser.tabs[idx].view.as_ref(), MainThreadMarker::new()) else { return };
                     let reply = req.reply;
-                    agent::read_text(&view.webview(), max_chars, mtm, move |value| {
+                    agent::read_snapshot(&view.webview(), max_items, mtm, move |value| {
+                        let _ = reply.send(value);
+                    });
+                    return;
+                }
+            }
+            agent::Cmd::ReadPage { tab, max_chars, offset } => {
+                let found = match tab {
+                    Some(id) => {
+                        let mut normal = self.windows.iter().enumerate().filter(|(_, w)| !w.is_private());
+                        normal.find_map(|(n, w)| Some((n, w.tab_index(id)?)))
+                    }
+                    None => front.map(|n| (n, self.windows[n].active)),
+                };
+                let Some((browser, idx)) = found.map(|(n, idx)| (&mut self.windows[n], idx)) else {
+                    let _ = req.reply.send(json!({ "error": "找不到這個分頁，請先用 list_tabs" }));
+                    return;
+                };
+                if !is_web(&browser.tabs[idx].url) {
+                    json!({ "error": "這個分頁不是網頁（Lumen 內部頁面）" })
+                } else if browser.tabs[idx].view.is_none() {
+                    browser.ensure_view(idx);
+                    json!({ "error": "分頁原本在休眠，已開始重新載入，請幾秒後再讀一次" })
+                } else {
+                    let (Some(view), Some(mtm)) = (browser.tabs[idx].view.as_ref(), MainThreadMarker::new()) else { return };
+                    let reply = req.reply;
+                    agent::read_text(&view.webview(), max_chars, offset, mtm, move |value| {
                         let _ = reply.send(value);
                     });
                     return;
