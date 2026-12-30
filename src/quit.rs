@@ -5,7 +5,7 @@ use crate::app::{App, Shared};
 use crate::{UserEvent, bookmark_dialogs, dialogs, downloads, page};
 use dispatch2::DispatchQueue;
 use objc2::ffi::class_addMethod;
-use objc2::runtime::{AnyClass, AnyObject, Imp, MessageReceiver, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply as Reply};
 use std::cell::{Cell, OnceCell};
