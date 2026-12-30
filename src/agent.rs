@@ -30,6 +30,8 @@ pub const SLOW_RESOURCE_MS_MIN: u64 = 50;
 pub const SLOW_RESOURCE_MS_MAX: u64 = 60_000;
 pub const MAX_DIAGNOSTIC_ITEMS_DEFAULT: usize = 30;
 pub const MAX_DIAGNOSTIC_ITEMS_LIMIT: usize = 100;
+pub const MAX_SNAPSHOT_ITEMS_DEFAULT: usize = 80;
+pub const MAX_SNAPSHOT_ITEMS_LIMIT: usize = 300;
 /// 單行請求上限，防止連上來的程式塞爆記憶體
 const MAX_LINE: u64 = 64 * 1024;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -43,12 +45,33 @@ pub fn socket_path() -> PathBuf {
     crate::store::data_dir().join("agent.sock")
 }
 
+/// 判斷網址是否屬於本機開發伺服器（localhost / *.localhost / 127.0.0.1 / [::1]）。
+pub fn is_localhost_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    if let Some(after_bracket) = host_port.strip_prefix('[') {
+        let ipv6 = after_bracket.split(']').next().unwrap_or_default();
+        return ipv6 == "::1";
+    }
+    let host = host_port.split(':').next().unwrap_or_default().to_ascii_lowercase();
+    host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1"
+}
+
 pub enum Cmd {
     ListTabs,
     ReadPage { tab: Option<u64>, max_chars: usize, offset: usize },
     ReadDiagnostics { tab: Option<u64>, slow_ms: u64, max_items: usize },
+    ReadSnapshot { tab: Option<u64>, max_items: usize },
     OpenUrl { url: String },
     CloseTab { tab: u64 },
+    CloseLocalhostTabs { dry_run: bool },
 }
 
 pub struct Request {
@@ -100,6 +123,16 @@ fn parse(v: &Value) -> Result<Cmd, String> {
             }
             Ok(Cmd::OpenUrl { url })
         }
+        "read_snapshot" => Ok(Cmd::ReadSnapshot {
+            tab: match v.get("tab") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(t.as_u64().ok_or("tab 必須是 list_tabs 給的整數 id")?),
+            },
+            max_items: v["max_items"]
+                .as_u64()
+                .map(|n| (n as usize).clamp(1, MAX_SNAPSHOT_ITEMS_LIMIT))
+                .unwrap_or(MAX_SNAPSHOT_ITEMS_DEFAULT),
+        }),
         "close_tab" => {
             let tab = v
                 .get("tab")
@@ -107,6 +140,9 @@ fn parse(v: &Value) -> Result<Cmd, String> {
                 .ok_or("tab 必須是 list_tabs 或 open_url 給的整數 id")?;
             Ok(Cmd::CloseTab { tab })
         }
+        "close_localhost_tabs" => Ok(Cmd::CloseLocalhostTabs {
+            dry_run: v.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+        }),
         other => Err(format!("不認得的指令：{other}")),
     }
 }
@@ -274,6 +310,57 @@ pub fn read_diagnostics(
     }
 }
 
+
+
+/// 在隔離的 JavaScript 環境裡擷取精簡版互動元素快照（連結、按鈕、表單欄位，不讀密碼與輸入值）。
+pub fn read_snapshot(webview: &WKWebView, max_items: usize, mtm: MainThreadMarker, done: impl Fn(Value) + 'static) {
+    let js = format!(
+        r#"(() => {{
+            const sel = 'a[href], button, input:not([type="hidden"]):not([type="password"]), textarea, select, [role="button"], [role="link"]';
+            const nodes = Array.from(document.querySelectorAll(sel));
+            const items = [];
+            for (const el of nodes) {{
+                if (items.length >= {max_items}) break;
+                const rect = el.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                const tag = el.tagName.toLowerCase();
+                const label = String(el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 120).toWellFormed();
+                const selector = el.id ? '#' + CSS.escape(el.id) : (el.getAttribute('name') ? tag + '[name="' + el.getAttribute('name').replace(/"/g, '\\"') + '"]' : tag);
+                const item = {{ index: items.length, tag, label, selector }};
+                if (el.getAttribute('role')) item.role = String(el.getAttribute('role'));
+                if (tag === 'input' && el.type) item.type = String(el.type);
+                if (tag === 'a' && el.href) item.href = String(el.href).slice(0, 240);
+                items.push(item);
+            }}
+            return JSON.stringify({{ title: String(document.title).toWellFormed(), url: location.href, count: items.length, total_candidates: nodes.length, truncated: nodes.length > items.length, items }});
+        }})()"#
+    );
+    let handler = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+        let text = if error.is_null() {
+            unsafe { value.as_ref() }
+                .and_then(|v| v.downcast_ref::<NSString>())
+                .map(|s| s.to_string())
+        } else {
+            None
+        };
+        let reply = text
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| json!({ "error": "讀不到頁面互動元素快照（可能還在載入）" }));
+        done(reply);
+    });
+    unsafe {
+        let world = WKContentWorld::worldWithName(&NSString::from_str("lumen-agent"), mtm);
+        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&js),
+            None,
+            &world,
+            Some(&handler),
+        );
+    }
+}
+
+
 fn diagnostics_script(slow_ms: u64, max_items: usize) -> String {
     format!(
         r#"(() => {{
@@ -406,12 +493,33 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "read_snapshot",
+            "description": "Return a compact list of visible interactive DOM elements (links, buttons, non-password inputs, textareas, selects) with labels and selectors for a tab (active tab if omitted). Never reads password fields or input values.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "tab": { "type": "integer", "description": "Tab id from list_tabs. Omit for the active tab." },
+                    "max_items": { "type": "integer", "description": format!("Maximum interactive elements to return (default {MAX_SNAPSHOT_ITEMS_DEFAULT}, max {MAX_SNAPSHOT_ITEMS_LIMIT}).") }
+                }
+            }
+        },
+        {
             "name": "close_tab",
             "description": "Close a tab that was opened by the AI agent via open_url. Cannot close tabs opened by the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "tab": { "type": "integer", "description": "Tab id returned by open_url or list_tabs (must have agent_opened: true)." } },
                 "required": ["tab"]
+            }
+        },
+        {
+            "name": "close_localhost_tabs",
+            "description": "List or close local development tabs (localhost, *.localhost, 127.0.0.1, [::1]) in non-private windows without touching regular browsing tabs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dry_run": { "type": "boolean", "description": "If true, only list matching localhost tabs without closing them (default false)." }
+                }
             }
         }
     ])
@@ -437,7 +545,7 @@ fn handle_rpc(msg: &Value) -> Option<Value> {
             if !request.is_object() {
                 request = json!({});
             }
-            let result = if matches!(name, "list_tabs" | "read_page" | "read_diagnostics" | "open_url" | "close_tab") {
+            let result = if matches!(name, "list_tabs" | "read_page" | "read_diagnostics" | "read_snapshot" | "open_url" | "close_tab" | "close_localhost_tabs") {
                 request["cmd"] = json!(name);
                 call_lumen(&request)
             } else {
@@ -552,6 +660,37 @@ mod tests {
         assert_eq!(odd["result"]["protocolVersion"], "2025-06-18");
         assert!(handle_rpc(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         let list = handle_rpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn localhost_url_detection_and_new_cmds_parse() {
+        for (scheme, rest) in [
+            ("http", "localhost:3000/app"),
+            ("https", "localhost/"),
+            ("http", "api.localhost:8080/health"),
+            ("http", "127.0.0.1:5173/?foo=bar"),
+            ("http", "[::1]:8000/test"),
+        ] {
+            let u = format!("{scheme}://{rest}");
+            assert!(is_localhost_url(&u), "{u}");
+        }
+        for (scheme, rest) in [
+            ("https", "example.com"),
+            ("https", "localhost.example.org"),
+            ("file", "/tmp/index.html"),
+            ("lumen", "app/newtab"),
+        ] {
+            let u = format!("{scheme}://{rest}");
+            assert!(!is_localhost_url(&u), "{u}");
+        }
+        assert!(matches!(
+            parse(&json!({ "cmd": "read_snapshot", "max_items": 9999u64 })),
+            Ok(Cmd::ReadSnapshot { tab: None, max_items: MAX_SNAPSHOT_ITEMS_LIMIT })
+        ));
+        assert!(matches!(
+            parse(&json!({ "cmd": "close_localhost_tabs", "dry_run": true })),
+            Ok(Cmd::CloseLocalhostTabs { dry_run: true })
+        ));
     }
 }
