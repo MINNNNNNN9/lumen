@@ -580,6 +580,58 @@ impl App {
                     }
                 }
             }
+            agent::Cmd::CloseLocalhostTabs { dry_run } => {
+                let mut targets: Vec<(usize, usize, u64, String, String)> = Vec::new();
+                for (n, w) in self.windows.iter().enumerate() {
+                    if w.is_private() {
+                        continue;
+                    }
+                    for (idx, t) in w.tabs.iter().enumerate() {
+                        if agent::is_localhost_url(&t.url) {
+                            targets.push((n, idx, t.id, t.title.clone(), t.url.clone()));
+                        }
+                    }
+                }
+                let matched: Vec<serde_json::Value> = targets
+                    .iter()
+                    .map(|(_, _, id, title, url)| json!({ "id": id, "title": title, "url": url }))
+                    .collect();
+                if dry_run {
+                    json!({ "dry_run": true, "count": matched.len(), "tabs": matched })
+                } else {
+                    for &(n, idx, id, _, _) in targets.iter().rev() {
+                        self.agent_tabs.retain(|&aid| aid != id);
+                        self.windows[n].close_tab(idx);
+                    }
+                    json!({ "dry_run": false, "closed_count": matched.len(), "closed": matched })
+                }
+            }
+            agent::Cmd::ReadSnapshot { tab, max_items } => {
+                let found = match tab {
+                    Some(id) => {
+                        let mut normal = self.windows.iter().enumerate().filter(|(_, w)| !w.is_private());
+                        normal.find_map(|(n, w)| Some((n, w.tab_index(id)?)))
+                    }
+                    None => front.map(|n| (n, self.windows[n].active)),
+                };
+                let Some((browser, idx)) = found.map(|(n, idx)| (&mut self.windows[n], idx)) else {
+                    let _ = req.reply.send(json!({ "error": "找不到這個分頁，請先用 list_tabs" }));
+                    return;
+                };
+                if !is_web(&browser.tabs[idx].url) {
+                    json!({ "error": "這個分頁不是網頁（Lumen 內部頁面）" })
+                } else if browser.tabs[idx].view.is_none() {
+                    browser.ensure_view(idx);
+                    json!({ "error": "分頁原本在休眠，已開始重新載入，請幾秒後再讀一次" })
+                } else {
+                    let (Some(view), Some(mtm)) = (browser.tabs[idx].view.as_ref(), MainThreadMarker::new()) else { return };
+                    let reply = req.reply;
+                    agent::read_snapshot(&view.webview(), max_items, mtm, move |value| {
+                        let _ = reply.send(value);
+                    });
+                    return;
+                }
+            }
             agent::Cmd::ReadPage { tab, max_chars, offset } => {
                 let found = match tab {
                     Some(id) => {
